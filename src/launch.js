@@ -10,7 +10,7 @@
  * Ergebnis: { source, requests: [ { kind, value, run[], macro, vars{}, split, cwd, shell, title, prompt, close, log } ],
  *             tile, multi, tabs, quit, help, errors[] }
  *
- *   --close [SEK]  Pane nach dem letzten Befehl/Makro schließen, sobald SEK Sekunden keine Ausgabe mehr kam (Standard 3)
+ *   --close [SEK]  Nach Rückkehr des Prompts und SEK Sekunden ohne Ausgabe schließen (Standard 3)
  *   --log DATEI    Ausgabe des Panes (ohne Farbcodes) an DATEI anhängen
  *   --quit         wie --close für alle Ziele; danach MacT-1000 beenden, wenn keine anderen Sessions mehr laufen
  *   --layout NAME  Ziel-Tab mit festen Plätzen (wird beim ersten Aufruf angelegt, danach über den Namen gefunden)

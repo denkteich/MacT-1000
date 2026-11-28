@@ -113,7 +113,7 @@ function askVars(macro, targetsLabel) {
 
 /* ---------- Bestätigung vor dem Start (Option „Vor dem Start bestätigen“) ---------- */
 function stepSummary(st) {
-  if (st.t === 'expect') return `Warten auf „${st.pattern}“${st.regex ? ' (Regex)' : ''}`;
+  if (st.t === 'expect' || st.t === 'expectPrompt') return `Warten auf „${st.pattern}“${st.regex || st.t === 'expectPrompt' ? ' (Regex)' : ''}`;
   if (st.t === 'send') return `Senden: ${st.text || '(leer)'}${st.enter !== false ? ' ⏎' : ''}`;
   if (st.t === 'loop') {
     const dyn = /\{\{[^}]+\}\}/.test(st.values || '');
@@ -170,7 +170,10 @@ class MacroRun {
     this.hops = 0;
     this.pane.updateMacroUi();
     if (st.t === 'pause') { this.timer = setTimeout(() => this.next(), Math.max(0, Number(st.ms) || 0)); return; }
-    if (st.t === 'close') return this.pane.startAutoClose(Math.max(0, Number(st.ms) || 0));
+    if (st.t === 'close' || st.t === 'expectPrompt') {
+      this.promptRe = new RegExp(st.pattern, 'i');
+      return this.checkPrompt();
+    }
     if (st.t === 'send') return this.send(st);
     if (st.t === 'expect') {
       this.match = makeMatcher(substVars(st.pattern, this.vars, st.regex), st.regex);
@@ -233,6 +236,19 @@ class MacroRun {
     if (this.done) return;
     this.buf = (this.buf + text).slice(-16000);
     if (this.step && this.step.t === 'expect') this.check();
+  }
+  checkPrompt(newOutput = false) {
+    const st = this.step;
+    if (this.done || !st || (st.t !== 'expectPrompt' && st.t !== 'close') || !this.promptRe) return;
+    const p = this.pane;
+    const line = p.readyPromptLine();
+    const ready = line && this.promptRe.test(line.text) && (st.custom || !this.knownPrompt || line.text.trimEnd() === this.knownPrompt);
+    if (!ready) { if (st.t === 'close') p.clearAutoClose(); return; }
+    if (st.t === 'expectPrompt') {
+      this.knownPrompt = line.text.trimEnd();
+      return this.next();
+    }
+    if (!p._autoClose || newOutput) p.startAutoClose(Math.max(0, Number(st.ms) || 0), { requirePrompt: true });
   }
   check() {
     const end = this.match ? this.match(this.buf) : -1;

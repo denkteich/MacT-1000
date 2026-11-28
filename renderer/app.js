@@ -117,6 +117,14 @@ class Pane {
     this.term.onData((d) => this.handleInput(d));
     this.term.onBinary((d) => this.handleInput(d));
     this.term.onTitleChange((t) => { this.termTitle = t; this.updateHeader(); if (this.cfg && this.cfg.type === 'ssh') fxScheduleSync(this); });
+    // DECTCEM: absichtlich ausgeblendeter Cursor (nicht die Blinkphase/Fokusdarstellung).
+    for (const [final, visible] of [['h', true], ['l', false]]) {
+      this.term.parser.registerCsiHandler({ prefix: '?', final }, (params) => {
+        if (params.includes(25)) this._promptCursorHidden = !visible;
+        return false; // xterm soll die Sequenz ebenfalls verarbeiten
+      });
+    }
+    this.term.parser.registerEscHandler({ final: 'c' }, () => { this._promptCursorHidden = false; return false; });
     // OSC 7 (file://host/pfad): aktuelles Verzeichnis der Shell – für den synchronen Datei-Browser
     this.term.parser.registerOscHandler(7, (d) => {
       const m = String(d).match(/^file:\/\/[^/]*(\/.*)$/);
@@ -256,6 +264,7 @@ class Pane {
     const autoShare = this.cfg._share; delete this.cfg._share; // --share aus einem Aufruf von außen
     extLogEnd(this);
     this._ext = ext || null; // --close / --quit / --log aus einem Aufruf von außen (gilt nur für diesen Start)
+    this._closePrompt = ext?.close != null ? { queued: 0, parsed: 0, after: 0, before: this.promptCursorLine()?.key } : null;
     if (ext && ext.log) extLogStart(this, ext.log);
     if (pending) new MacroRun(this, pending.macro, pending.vars).start(false); // Makro mit „Vor dem Start verbinden“
     else if (this.cfg.macroId) autoStartMacro(this, this.cfg);
@@ -274,6 +283,7 @@ class Pane {
       this.markExited();
     } else {
       this.state = 'running';
+      this.macroRun?.checkPrompt();
       // freigegebenes Pane neu verbunden → Freigabe läuft mit der neuen Session weiter
       if (this.shareId) { if (SHAREABLE.includes(this.cfg.type)) api.share.rebind(this.shareId, sid); else shareStop(this, true); }
       else if (autoShare) shareAuto(this, autoShare);
@@ -298,12 +308,51 @@ class Pane {
       for (const p of broadcastTargets()) p.sendRaw(d);
     } else this.sendRaw(d);
   }
-  sendRaw(d) { if (this.state === 'running' && this.sessionId) api.write(this.sessionId, d); }
+  sendRaw(d) {
+    if (this.state !== 'running' || !this.sessionId) return;
+    if (this._closePrompt) {
+      // Vor Ausgabe der Shell darf weder der alte Prompt noch ein alter Schreib-Callback freigeben.
+      const prompt = this._closePrompt;
+      prompt.before = this.promptCursorLine()?.key ?? prompt.before;
+      prompt.after = prompt.queued;
+      if (this._autoClose?.requirePrompt) this.clearAutoClose();
+    }
+    api.write(this.sessionId, d);
+  }
+
+  promptCursorLine() {
+    if (!this.term || this._promptCursorHidden) return null;
+    const b = this.term.buffer.active;
+    if (b.type !== 'normal' || b.cursorX === 0) return null;
+    const y = b.baseY + b.cursorY;
+    const tail = b.getLine(y);
+    if (!tail || tail.translateToString(true, b.cursorX)) return null;
+    let text = tail.translateToString(false, 0, b.cursorX);
+    for (let i = y; i > 0 && b.getLine(i)?.isWrapped && y - i < 8; i--) {
+      text = b.getLine(i - 1).translateToString(true) + text;
+    }
+    return text.trim() ? { text, key: JSON.stringify([y, text.trimEnd()]) } : null;
+  }
+
+  readyPromptLine() {
+    const p = this._closePrompt;
+    if (this.state !== 'running' || !p || p.parsed !== p.queued || p.parsed <= p.after) return null;
+    const line = this.promptCursorLine();
+    return line && line.key !== p.before ? line : null;
+  }
 
   onData(data, seq) {
-    if (this.term) this.term.write(data);
+    const prompt = this._closePrompt;
+    if (this.term && prompt) {
+      const revision = ++prompt.queued;
+      this.term.write(data, () => {
+        if (this._closePrompt !== prompt) return;
+        prompt.parsed = revision;
+        if (revision === prompt.queued) this.macroRun?.checkPrompt(true);
+      });
+    } else if (this.term) this.term.write(data);
     if (seq) this.recvSeq = seq;
-    if (this._autoClose?.onOutput) {
+    if (this._autoClose?.onOutput && !this._autoClose.requirePrompt) {
       this._autoClose.deadline = performance.now() + this._autoClose.ms;
       this.updateAutoCloseTime(this._autoClose);
     }
@@ -328,7 +377,7 @@ class Pane {
       const st = run.step;
       const li = run.loopInfo ? run.loopInfo() : '';
       this.macroEl.textContent = `▶ ${run.macro.name} ${Math.min(run.idx + 1, run.macro.steps.length)}/${run.macro.steps.length}${li ? ' · ' + li : ''}`;
-      this.macroEl.title = (st && st.t === 'expect' ? `Wartet auf „${st.pattern}“` : 'Makro läuft') + (li ? ` – Schleife ${li}` : '') + ' – klicken zum Stoppen';
+      this.macroEl.title = (st && (st.t === 'expect' || st.t === 'expectPrompt' || st.t === 'close') ? `Wartet auf „${st.pattern}“` : 'Makro läuft') + (li ? ` – Schleife ${li}` : '') + ' – klicken zum Stoppen';
     }
   }
 
@@ -401,14 +450,18 @@ class Pane {
     this._pwHide = setTimeout(close, 60000);
   }
 
-  startAutoClose(ms, { onOutput = true, show = true } = {}) {
+  startAutoClose(ms, { onOutput = true, show = true, requirePrompt = false } = {}) {
     this.clearAutoClose();
     if (this._ext?.closeCanceled) return;
-    const close = this._autoClose = { ms, deadline: performance.now() + ms, onOutput, show, timer: null, text: '' };
+    const close = this._autoClose = { ms, deadline: performance.now() + ms, onOutput, show, requirePrompt, timer: null, text: '' };
     const tick = () => {
       if (this._autoClose !== close) return;
       const remaining = close.deadline - performance.now();
-      if (remaining <= 0) { this.clearAutoClose(); extClosePane(this); return; }
+      if (remaining <= 0) {
+        this.clearAutoClose();
+        if (!requirePrompt || this.readyPromptLine()) extClosePane(this);
+        return;
+      }
       this.updateAutoCloseTime(close, remaining);
       close.timer = setTimeout(tick, Math.min(remaining, remaining <= 1000 ? 100 : (remaining % 1000 || 1000)));
     };

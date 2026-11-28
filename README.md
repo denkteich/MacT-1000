@@ -240,14 +240,16 @@ mact1000 --help
 | `--title NAME` | Titel des Panes |
 | `--split right\|down\|tab\|here` | Neben/unter dem aktiven Pane öffnen, neuer Tab (Standard) oder im aktiven Pane, wenn dort keine Verbindung läuft |
 | `--layout NAME`, `--slot PLATZ`, `--grid RASTER`, `--busy WAS` | In einen festen Platz eines geteilten Tabs öffnen, siehe „Feste Plätze im geteilten Fenster“ |
-| `--prompt REGEX` | Eigenes Prompt-Muster, auf das vor jedem Befehl gewartet wird (Standard: Zeile endet auf `$ # > % ]`) |
-| `--close [SEK]` | Pane nach dem letzten Befehl bzw. Makro schließen: erst auf den Prompt warten (höchstens 10 Minuten), dann schließen, sobald SEK Sekunden keine Ausgabe mehr kam (Standard 3, auch Bruchteile wie `0.5`). Ist die Verbindung vorher bereits sauber beendet, schließt das Pane ohne Countdown. Bei Fehlern bleibt es mit der Meldung offen. |
+| `--prompt REGEX` | Eigenes Prompt-Muster für `--run` und `--close` (Standard: Zeile endet auf `$ # > % ]`). Bei dynamischen Prompts mit `--close` ein möglichst spezifisches Muster angeben. |
+| `--close [SEK]` | Pane erst schließen, wenn der Prompt mit sichtbarem Cursor zurück ist und SEK Sekunden keine Ausgabe mehr kam (Standard 3, auch Bruchteile wie `0.5`). Ohne erkannten Prompt startet kein Countdown, auch nicht nach langer Stille. Ist die Verbindung vorher sauber beendet, schließt das Pane ohne Countdown. Bei Fehlern bleibt es mit der Meldung offen. |
 | `--log DATEI` | Ausgabe des Panes ohne Farbcodes an DATEI anhängen (vollständiger Pfad oder `~/…`; im Terminal auch relativ zum aktuellen Ordner). Ordner werden angelegt, jeder Lauf beginnt mit einer Kopfzeile mit Datum und Ziel |
 | `--tile` | Alle Ziele dieses Aufrufs als Kacheln in einem Tab |
 | `--multi` | Danach Multi-Input für den Tab einschalten |
 | `--quit` | Alle Ziele wie mit `--close` schließen und danach MacT-1000 beenden – aber nur, wenn keine anderen Sessions oder Server mehr laufen |
 
-Sobald die Wartezeit läuft, zeigt jedes betroffene Pane seinen eigenen Countdown. Neue Terminalausgabe setzt ihn zurück. **Offen lassen** bricht das automatische Schließen dieses Panes ab, ohne die Session oder das Protokoll zu stoppen. Solange dieses Pane offen bleibt, beendet `--quit` die App nicht automatisch.
+Bei `--run` in Verbindung mit `--close` wartet MacT-1000 vor jedem Befehl auf den Prompt. Ohne eigenes Muster vergleicht es die Cursorzeile nach dem Befehl mit dem zuvor erkannten Prompt. Ändert sich dieser beispielsweise nach `cd`, kannst du mit `--prompt` passende Varianten zulassen.
+
+Sobald die Wartezeit läuft, zeigt jedes betroffene Pane seinen eigenen Countdown. Bei neuer Ausgabe beginnt er erneut, wenn der Prompt noch da ist. Ist er nicht mehr zu sehen, wartet das Pane erneut auf ihn. **Offen lassen** bricht das automatische Schließen ab, ohne die Session oder das Protokoll zu stoppen. Solange dieses Pane offen bleibt, beendet `--quit` die App nicht automatisch.
 
 Mehrere Ziele in einem Aufruf sind möglich; `--run`, `--macro`, `--var`, `--cwd`, `--title`, `--split`, `--layout`, `--slot`, `--grid`, `--busy`, `--prompt`, `--close` und `--log` gelten jeweils für das Ziel davor. Passwörter werden bewusst nicht als Argument angenommen – dafür gespeicherte Sessions, Schlüssel oder den Schlüsselbund verwenden.
 

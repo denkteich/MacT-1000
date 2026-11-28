@@ -91,22 +91,21 @@ function extResolve(r) {
 }
 
 // Befehle (+ Makro) als Ablauf: auf Prompt warten → Befehl senden
-const EXT_CLOSE_WAIT = 600; // so lange höchstens auf den Prompt nach dem letzten Befehl warten (Sekunden)
 const extHasClose = (r) => r.close !== undefined && r.close !== null;
 function extBuildMacro(res) {
   const r = res.r;
   const close = extHasClose(r);
   if (!r.run.length && !res.macro && !close) return null;
   const steps = [];
+  const prompt = { pattern: r.prompt || EXT_PROMPT, custom: !!r.prompt };
   for (const c of r.run) {
-    steps.push({ t: 'expect', pattern: r.prompt || EXT_PROMPT, regex: true, timeout: 20, onTimeout: 'continue' });
+    steps.push(close ? { t: 'expectPrompt', ...prompt } : { t: 'expect', pattern: prompt.pattern, regex: true, timeout: 20, onTimeout: 'continue' });
     steps.push({ t: 'send', text: encodeEsc(c), enter: true });
   }
   if (res.macro) steps.push(...clone(res.macro.steps || []));
   if (close) {
-    // nach dem letzten Befehl (bzw. ohne Befehle: nach der Anmeldung) auf den Prompt warten, dann Ruhe abwarten und schließen
-    steps.push({ t: 'expect', pattern: r.prompt || EXT_PROMPT, regex: true, timeout: EXT_CLOSE_WAIT, onTimeout: 'continue' });
-    steps.push({ t: 'close', ms: Math.round(Number(r.close) * 1000) });
+    // Kein Zeitlimit als Ersatz für einen Prompt. Erst die aktuelle Cursorzeile darf den Countdown freigeben.
+    steps.push({ t: 'close', ...prompt, ms: Math.round(Number(r.close) * 1000) });
   }
   return { id: uid('ext'), name: res.macro ? res.macro.name : 'Aufruf von außen', steps, notify: close ? false : undefined };
 }
@@ -188,7 +187,7 @@ function extConfirm(batch, resolved) {
         res.macro ? h('div', { class: 'ext-macro' }, `Makro „${res.macro.name}“: ` + (res.macro.steps || []).slice(0, 8).map(stepSummary).join(' → ') + ((res.macro.steps || []).length > 8 ? ' → …' : '')) : null,
         res.r.log ? h('div', { class: 'ext-warn' }, `Ausgabe wird an die Datei ${res.r.log} angehängt`) : null,
         res.r.share ? extShareLines(res) : null,
-        extHasClose(res.r) ? h('div', { class: 'hint' }, `Danach schließen, sobald ${res.r.close} s keine Ausgabe mehr kommt` + (batch.quit ? ' – anschließend MacT-1000 beenden, wenn keine anderen Sessions laufen' : '')) : null,
+        extHasClose(res.r) ? h('div', { class: 'hint' }, `Nach Rückkehr des Prompts schließen, sobald ${res.r.close} s keine Ausgabe mehr kommt` + (batch.quit ? ' – anschließend MacT-1000 beenden, wenn keine anderen Sessions laufen' : '')) : null,
         Object.keys(res.r.vars).length ? h('div', { class: 'hint' }, 'Eingaben: ' + Object.entries(res.r.vars).map(([k, v]) => `${k}=${/pass|kennwort|secret|pin|token/i.test(k) ? '•••' : v}`).join(', ')) : null);
     });
     openModal({ title: 'Aufruf von außen bestätigen', width: 620,
@@ -534,7 +533,7 @@ async function extHelpDialog() {
       '  --session "Ordner/Name"   --folder "Ordner"',
       'Je Ziel:  --run BEFEHL (mehrfach)  --macro NAME  --var Name=Wert  --cwd ORDNER',
       '          --title NAME  --split right|down|tab|here  --prompt REGEX',
-      '          --close [SEK]  nach dem letzten Befehl schließen, sobald SEK Sekunden (Standard 3) keine Ausgabe kommt',
+      '          --close [SEK]  erst nach Rückkehr des Prompts schließen, sobald SEK Sekunden (Standard 3) keine Ausgabe kommt',
       '          --log DATEI    Ausgabe ohne Farbcodes an DATEI anhängen (z. B. ~\\Logs\\sw.log)',
       'Plätze:   --layout NAME  Tab mit festen Plätzen (beim ersten Aufruf angelegt, danach per Name gefunden)',
       '          --slot oben|unten|links|rechts|oben-links|oben-rechts|unten-links|unten-rechts|1–4|next',
