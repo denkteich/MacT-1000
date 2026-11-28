@@ -68,6 +68,12 @@ class Pane {
     });
     this.header.addEventListener('dragend', endDrag);
     this.body = h('div', { class: 'pane-body' });
+    this.autoCloseTime = h('span', { class: 'pane-auto-close-time' });
+    this.autoCloseBar = h('div', { class: 'pane-auto-close', hidden: true },
+      h('span', { class: 'pane-auto-close-label', role: 'timer' }, h('span', null, 'Automatisches Schließen in'), ' ', this.autoCloseTime),
+      h('button', { class: 'btn small', type: 'button', title: 'Automatisches Schließen abbrechen', onclick: () => {
+        if (this.cancelAutoClose()) this.focus();
+      } }, 'Offen lassen'));
     this.searchInput = h('input', { type: 'text', placeholder: 'Suchen…', spellcheck: 'false' });
     this.searchBar = h('div', { class: 'pane-search', hidden: true },
       this.searchInput,
@@ -79,7 +85,7 @@ class Pane {
       if (e.key === 'Escape') { e.preventDefault(); this.closeFind(); }
     });
     this.searchInput.addEventListener('input', () => this.find(1, true));
-    this.el = h('div', { class: 'pane', dataset: { id: this.id } }, this.header, this.body, this.searchBar, h('div', { class: 'drop-overlay' }));
+    this.el = h('div', { class: 'pane', dataset: { id: this.id } }, this.header, this.autoCloseBar, this.body, this.searchBar, h('div', { class: 'drop-overlay' }));
     this.el.addEventListener('mousedown', () => setActivePane(this, false));
     this.el.addEventListener('focusin', () => setActivePane(this, false));
     this.setupDrop();
@@ -213,6 +219,7 @@ class Pane {
 
   /* ---------- Session ---------- */
   async start(cfg) {
+    this.clearAutoClose();
     const prevKey = this.cfg && this.cfg.type === 'ssh' ? sessionSubtitle(this.cfg) : null;
     this.cfg = clone(cfg);
     // Passwort immer aktuell aus der gespeicherten Session holen (fehlt im Fenster-Layout; kann sich seit dem
@@ -296,7 +303,10 @@ class Pane {
   onData(data, seq) {
     if (this.term) this.term.write(data);
     if (seq) this.recvSeq = seq;
-    this._lastOut = Date.now();
+    if (this._autoClose?.onOutput) {
+      this._autoClose.deadline = performance.now() + this._autoClose.ms;
+      this.updateAutoCloseTime(this._autoClose);
+    }
     if (this._log) extLogData(this, data);
     if (this.cfg && this.cfg.type === 'ssh') fxScheduleSync(this);
     if (this._pwWatch) this.pwWatchOutput(stripAnsi(data));
@@ -391,14 +401,53 @@ class Pane {
     this._pwHide = setTimeout(close, 60000);
   }
 
+  startAutoClose(ms, { onOutput = true, show = true } = {}) {
+    this.clearAutoClose();
+    if (this._ext?.closeCanceled) return;
+    const close = this._autoClose = { ms, deadline: performance.now() + ms, onOutput, show, timer: null, text: '' };
+    const tick = () => {
+      if (this._autoClose !== close) return;
+      const remaining = close.deadline - performance.now();
+      if (remaining <= 0) { this.clearAutoClose(); extClosePane(this); return; }
+      this.updateAutoCloseTime(close, remaining);
+      close.timer = setTimeout(tick, Math.min(remaining, remaining <= 1000 ? 100 : (remaining % 1000 || 1000)));
+    };
+    // Auch --close 0 erst im nächsten Durchlauf ausführen.
+    if (ms > 0) tick(); else close.timer = setTimeout(tick, 0);
+  }
+  updateAutoCloseTime(close, remaining = close.deadline - performance.now()) {
+    if (!close.show) return;
+    const seconds = remaining >= 1000 ? Math.ceil(remaining / 1000) : Math.max(0.1, Math.ceil(remaining / 100) / 10);
+    const text = `${seconds.toLocaleString(LOC(), { maximumFractionDigits: 1 })} s`;
+    if (close.text !== text) { close.text = text; this.autoCloseTime.textContent = text; }
+    this.autoCloseBar.hidden = false;
+  }
+  clearAutoClose() {
+    if (!this._autoClose) return;
+    clearTimeout(this._autoClose.timer);
+    this._autoClose = null;
+    this.autoCloseBar.hidden = true;
+  }
+  cancelAutoClose() {
+    if (!this._autoClose) return false;
+    if (!this._ext) this._ext = {};
+    this._ext.closeCanceled = true;
+    this.clearAutoClose();
+    if (this.macroRun?.step?.t === 'close') this.macroRun.stop('', true);
+    return true;
+  }
+
   onExit(info) {
     // Aufruf von außen mit --close: sauberes Ende (z. B. „exit“) schließt das Pane; Fehler bleiben sichtbar
-    if (this._ext && this._ext.close !== undefined && this._ext.close !== null && !info.message && (info.code === 0 || info.code === undefined || info.code === null)) {
+    if (this._ext?.close != null && !this._ext.closeCanceled && !info.message && (info.code === 0 || info.code === undefined || info.code === null)) {
+      const countdown = this._autoClose;
+      const remaining = countdown ? Math.max(0, countdown.deadline - performance.now()) : 200;
       if (this.macroRun) this.macroRun.stop('', true);
-      this.state = 'exited'; this.updateHeader();
-      setTimeout(() => extClosePane(this), 200); return;
+      this.markExited();
+      this.startAutoClose(remaining, { onOutput: false, show: !!countdown?.show });
+      return;
     }
-    if (this.cfg && this.cfg.type === 'local' && info.code === 0 && S.settings.closeLocalOnExit !== false && !info.keep) {
+    if (this.cfg && this.cfg.type === 'local' && info.code === 0 && S.settings.closeLocalOnExit !== false && !info.keep && !this._ext?.closeCanceled) {
       closePane(this); return;
     }
     const msg = info.message ? ` – ${info.message}` : (info.code !== undefined && info.code !== null ? ` (Code ${info.code})` : '');
@@ -406,6 +455,7 @@ class Pane {
     this.markExited();
   }
   markExited() {
+    this.clearAutoClose();
     if (this.macroRun) this.macroRun.stop('Session beendet');
     if (REC.pane === this) stopRecording();
     this.state = 'exited';
@@ -620,6 +670,7 @@ class Pane {
   }
 
   destroy() {
+    this.clearAutoClose();
     if (this.shareId) { api.share.stop(this.shareId); this.shareId = null; }
     extLogEnd(this);
     this.resetPwWatch(true);

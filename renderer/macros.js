@@ -170,7 +170,7 @@ class MacroRun {
     this.hops = 0;
     this.pane.updateMacroUi();
     if (st.t === 'pause') { this.timer = setTimeout(() => this.next(), Math.max(0, Number(st.ms) || 0)); return; }
-    if (st.t === 'close') return this.closeWhenQuiet(st);
+    if (st.t === 'close') return this.pane.startAutoClose(Math.max(0, Number(st.ms) || 0));
     if (st.t === 'send') return this.send(st);
     if (st.t === 'expect') {
       this.match = makeMatcher(substVars(st.pattern, this.vars, st.regex), st.regex);
@@ -229,19 +229,6 @@ class MacroRun {
     };
     go();
   }
-  // Aufruf von außen mit --close: warten, bis st.ms lang keine Ausgabe mehr kam, dann Pane schließen
-  closeWhenQuiet(st) {
-    const ms = Math.max(0, Number(st.ms) || 0);
-    const check = () => {
-      if (this.done) return;
-      const quiet = Date.now() - (this.pane._lastOut || 0);
-      if (quiet < ms) { this.timer = setTimeout(check, ms - quiet + 20); return; }
-      this.done = true;
-      if (this.pane.macroRun === this) this.pane.macroRun = null;
-      extClosePane(this.pane);
-    };
-    this.timer = setTimeout(check, ms);
-  }
   feed(text) {
     if (this.done) return;
     this.buf = (this.buf + text).slice(-16000);
@@ -262,6 +249,7 @@ class MacroRun {
   stop(reason, silent) {
     if (this.done) return;
     this.done = true; clearTimeout(this.timer);
+    if (this.step?.t === 'close') this.pane.clearAutoClose();
     if (this.pane.macroRun === this) this.pane.macroRun = null;
     this.pane.updateMacroUi();
     if (!silent && reason && reason !== 'Zeitüberschreitung') toast(`Makro „${this.macro.name}“ gestoppt${reason ? ' – ' + reason : ''}`);

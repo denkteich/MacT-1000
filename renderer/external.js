@@ -149,6 +149,10 @@ function extClosePane(pane) {
 }
 const extBusy = (p) => p.state === 'running' || p.state === 'connecting';
 function extMaybeQuit() {
+  if ([...S.panes.values()].some(p => p._ext?.closeCanceled)) {
+    toast('MacT-1000 bleibt geöffnet: Für ein Pane wurde das automatische Schließen abgebrochen.', 5000);
+    return;
+  }
   const busy = [...S.panes.values()].filter(extBusy);
   if (busy.some(p => p._ext && p._ext.quit)) return; // der letzte Pane dieses Aufrufs beendet dann
   const servers = typeof SRV !== 'undefined' && SRV.st ? Object.values(SRV.st).some(x => x && x.running) : false;

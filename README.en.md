@@ -241,11 +241,13 @@ mact1000 --help
 | `--split right\|down\|tab\|here` | Open next to/below the active pane, new tab (default) or in the active pane if no connection is running there |
 | `--layout NAME`, `--slot SLOT`, `--grid GRID`, `--busy WHAT` | Open in a fixed slot of a split tab, see "Fixed slots in a split window" |
 | `--prompt REGEX` | Custom prompt pattern to wait for before each command (default: line ends with `$ # > % ]`) |
-| `--close [SEC]` | Close the pane after the last command or macro: first wait for the prompt (at most 10 minutes), then close as soon as no output has arrived for SEC seconds (default 3, fractions like `0.5` allowed). If a command ends the connection itself (e.g. `exit`), the pane closes immediately. On errors (connection refused, login failed) it stays open with the message |
+| `--close [SEC]` | Close the pane after the last command or macro: first wait for the prompt (at most 10 minutes), then close as soon as no output has arrived for SEC seconds (default 3, fractions like `0.5` allowed). If the connection ends normally before the countdown begins, the pane closes without a countdown. On errors it stays open with the message. |
 | `--log FILE` | Append the pane's output without color codes to FILE (full path or `~/…`; in Terminal also relative to the current folder). Folders are created; every run starts with a header line with date and target |
 | `--tile` | All targets of this call as tiles in one tab |
 | `--multi` | Turn on Multi-Input for the tab afterwards |
 | `--quit` | Close all targets as with `--close` and then quit MacT-1000 – but only if no other sessions or servers are running |
+
+Once the wait starts, each affected pane shows its own countdown. New terminal output resets it. **Keep open** cancels automatic closing for that pane without stopping the session or its log. While that pane remains open, `--quit` does not exit the app automatically.
 
 Several targets in one call are possible; `--run`, `--macro`, `--var`, `--cwd`, `--title`, `--split`, `--layout`, `--slot`, `--grid`, `--busy`, `--prompt`, `--close` and `--log` each apply to the target before them. Passwords are deliberately not accepted as arguments – use saved sessions, keys or the Keychain instead.
 

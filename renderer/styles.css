@@ -145,6 +145,9 @@ body.resizing .pane-body { pointer-events: none; }
 .p-btn.bc-btn.on { color: var(--warn); }
 body.multi-on .p-btn.bc-btn.on { background: var(--warn); color: #1b1d23; }
 .pane-body { flex: 1; min-height: 0; position: relative; }
+.pane-auto-close { display: flex; flex: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; padding: 3px 7px; border-bottom: 1px solid var(--warn); background: var(--bg3); color: var(--text); font-size: 11px; }
+.pane-auto-close .btn { flex: none; height: 23px; padding: 0 6px; }
+.pane-auto-close-time { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .term-wrap { position: absolute; inset: 4px 2px 2px 6px; }
 .term-wrap .xterm { height: 100%; }
 .term-wrap .xterm-viewport { background-color: transparent !important; scrollbar-width: none; }

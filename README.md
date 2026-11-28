@@ -241,11 +241,13 @@ mact1000 --help
 | `--split right\|down\|tab\|here` | Neben/unter dem aktiven Pane öffnen, neuer Tab (Standard) oder im aktiven Pane, wenn dort keine Verbindung läuft |
 | `--layout NAME`, `--slot PLATZ`, `--grid RASTER`, `--busy WAS` | In einen festen Platz eines geteilten Tabs öffnen, siehe „Feste Plätze im geteilten Fenster“ |
 | `--prompt REGEX` | Eigenes Prompt-Muster, auf das vor jedem Befehl gewartet wird (Standard: Zeile endet auf `$ # > % ]`) |
-| `--close [SEK]` | Pane nach dem letzten Befehl bzw. Makro schließen: erst auf den Prompt warten (höchstens 10 Minuten), dann schließen, sobald SEK Sekunden keine Ausgabe mehr kam (Standard 3, auch Bruchteile wie `0.5`). Beendet ein Befehl die Verbindung selbst (z. B. `exit`), schließt das Pane sofort. Bei Fehlern (Verbindung abgelehnt, Anmeldung fehlgeschlagen) bleibt es mit der Meldung offen |
+| `--close [SEK]` | Pane nach dem letzten Befehl bzw. Makro schließen: erst auf den Prompt warten (höchstens 10 Minuten), dann schließen, sobald SEK Sekunden keine Ausgabe mehr kam (Standard 3, auch Bruchteile wie `0.5`). Ist die Verbindung vorher bereits sauber beendet, schließt das Pane ohne Countdown. Bei Fehlern bleibt es mit der Meldung offen. |
 | `--log DATEI` | Ausgabe des Panes ohne Farbcodes an DATEI anhängen (vollständiger Pfad oder `~/…`; im Terminal auch relativ zum aktuellen Ordner). Ordner werden angelegt, jeder Lauf beginnt mit einer Kopfzeile mit Datum und Ziel |
 | `--tile` | Alle Ziele dieses Aufrufs als Kacheln in einem Tab |
 | `--multi` | Danach Multi-Input für den Tab einschalten |
 | `--quit` | Alle Ziele wie mit `--close` schließen und danach MacT-1000 beenden – aber nur, wenn keine anderen Sessions oder Server mehr laufen |
+
+Sobald die Wartezeit läuft, zeigt jedes betroffene Pane seinen eigenen Countdown. Neue Terminalausgabe setzt ihn zurück. **Offen lassen** bricht das automatische Schließen dieses Panes ab, ohne die Session oder das Protokoll zu stoppen. Solange dieses Pane offen bleibt, beendet `--quit` die App nicht automatisch.
 
 Mehrere Ziele in einem Aufruf sind möglich; `--run`, `--macro`, `--var`, `--cwd`, `--title`, `--split`, `--layout`, `--slot`, `--grid`, `--busy`, `--prompt`, `--close` und `--log` gelten jeweils für das Ziel davor. Passwörter werden bewusst nicht als Argument angenommen – dafür gespeicherte Sessions, Schlüssel oder den Schlüsselbund verwenden.
 
