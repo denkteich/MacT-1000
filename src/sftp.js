@@ -14,7 +14,7 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { expandHome } = require('./ssh-args');
+const { expandHome, fileSshArgs } = require('./ssh-args');
 
 const IDLE_MS = 10 * 60 * 1000;
 const DEFAULT_KEYS = ['id_ed25519', 'id_ecdsa', 'id_rsa'];
@@ -65,6 +65,19 @@ function addKnownHost(host, port, keyBuf) {
   fs.appendFileSync(f, `${pre}${hostPattern(host, port)} ${type} ${keyBuf.toString('base64')}\n`);
 }
 const fingerprint = (keyBuf) => 'SHA256:' + crypto.createHash('sha256').update(keyBuf).digest('base64').replace(/=+$/, '');
+const keyFingerprint = k => k && !(k instanceof Error) && typeof k.getPublicSSH === 'function' ? fingerprint(k.getPublicSSH()) : '';
+
+function matchingAgent(socket, fingerprintWanted) {
+  const { BaseAgent, createAgent } = lazySsh2();
+  const agent = createAgent(socket);
+  if (!fingerprintWanted) return agent;
+  return new class extends BaseAgent {
+    getIdentities(cb) {
+      agent.getIdentities((err, keys) => cb(err, err ? undefined : keys.filter(k => keyFingerprint(k) === fingerprintWanted)));
+    }
+    sign(key, data, opts, cb) { agent.sign(key, data, opts, cb); }
+  }();
+}
 
 // ---------- Hilfen ----------
 function parseJump(spec) {
@@ -123,7 +136,10 @@ class SftpTransfer {
     this.jobs = new Map();
   }
 
-  key(cfg) { return [cfg.username || '', cfg.host, cfg.port || 22, cfg.jumpHost || '', cfg.identityFile || ''].join('|'); }
+  key(cfg) {
+    return JSON.stringify([cfg.username || '', cfg.host, cfg.port || 22, cfg.jumpHost || '', cfg.identityFile || '',
+      fileSshArgs(cfg.extraArgs), cfg.keyFiles, cfg.identityAgent, cfg.identitiesOnly, cfg.acceptedIdentity?.fingerprint]);
+  }
 
   async get(cfg) {
     if (!cfg || !cfg.host) throw new Error('Kein Host');
@@ -175,9 +191,19 @@ class SftpTransfer {
   }
 
   _keyCandidates(cfg) {
-    const files = [];
+    const files = [...(cfg.keyFiles || [])];
     if (cfg.identityFile) files.push(expandHome(cfg.identityFile));
-    for (const n of DEFAULT_KEYS) files.push(path.join(os.homedir(), '.ssh', n));
+    if (!cfg.keyFiles) {
+      const opts = fileSshArgs(cfg.extraArgs);
+      for (let i = 0; i < opts.length; i += 2) {
+        if (opts[i] === '-i') files.push(opts[i + 1]);
+        if (opts[i] === '-o') {
+          const match = /^IdentityFile(?:\s*=\s*|\s+)(.+)$/i.exec(opts[i + 1]);
+          if (match && match[1] !== 'none') files.push(expandHome(match[1]));
+        }
+      }
+      for (const n of DEFAULT_KEYS) files.push(path.join(os.homedir(), '.ssh', n));
+    }
     return [...new Set(files)].filter(f => { try { return fs.statSync(f).isFile(); } catch (_) { return false; } });
   }
 
@@ -200,9 +226,9 @@ class SftpTransfer {
 
   /** eine SSH-Verbindung mit interaktiver Anmeldung */
   async _connect(cfg, k, sock) {
-    const agentPath = this._agent();
+    const agentPath = cfg.identityAgent === false ? null : (cfg.identityAgent || this._agent());
     const agentOk = await this._agentReachable(agentPath);
-    return this._connectWith(cfg, k, sock, agentOk ? agentPath : null);
+    return this._connectWith(cfg, k, sock, agentOk ? matchingAgent(agentPath, cfg.acceptedIdentity?.fingerprint) : null);
   }
   _connectWith(cfg, k, sock, agent) {
     const { Client, utils } = lazySsh2();
@@ -211,6 +237,7 @@ class SftpTransfer {
     const username = cfg.username || os.userInfo().username;
     const port = Number(cfg.port) || 22;
     const host = cfg.host;
+    const accepted = cfg.acceptedIdentity;
 
     return new Promise((resolve, reject) => {
       const client = new Client();
@@ -222,13 +249,17 @@ class SftpTransfer {
 
       // Anmeldemethoden der Reihe nach anbieten
       const methods = [];
-      if (agent) methods.push({ type: 'agent', agent });
+      const preferFile = !accepted && (cfg.identityFile || cfg.keyFiles?.some(f => !DEFAULT_KEYS.includes(path.basename(f)))
+        || fileSshArgs(cfg.extraArgs).includes('-i'));
+      const addAgent = () => { if (agent && (!cfg.identitiesOnly || accepted)) methods.push({ type: 'agent', agent }); };
+      if (!preferFile) addAgent();
       for (const f of this._keyCandidates(cfg)) methods.push({ type: 'key', file: f });
+      if (preferFile) addAgent();
       methods.push({ type: 'password' });
       methods.push({ type: 'keyboard-interactive' });
       let pwTries = 0;
 
-      const next = async (allowed, cb) => {
+      const next = async (allowed, partial, cb) => {
         while (methods.length) {
           const m = methods[0];
           const ok = (t) => !allowed || allowed.includes(t);
@@ -244,6 +275,12 @@ class SftpTransfer {
             let parsed = utils.parseKey(raw);
             let pass = sec.passphrase[m.file];
             if (parsed instanceof Error && /encrypted|passphrase/i.test(parsed.message)) {
+              if (accepted) {
+                let advertised = '';
+                try { advertised = keyFingerprint(utils.parseKey(fs.readFileSync(`${m.file}.pub`))); } catch (_) {}
+                const samePath = path.resolve(expandHome(accepted.label)) === path.resolve(m.file);
+                if (advertised ? advertised !== accepted.fingerprint : !samePath) continue;
+              }
               for (let i = 0; i < 3; i++) {
                 if (!pass) {
                   pass = await this.ask({ kind: 'password', host, text: `Passphrase für Schlüssel ${path.basename(m.file)}:` });
@@ -255,9 +292,11 @@ class SftpTransfer {
               }
               if (!pass) continue;
             }
-            if (parsed instanceof Error) continue;
+            if (parsed instanceof Error || (accepted && keyFingerprint(parsed) !== accepted.fingerprint)) continue;
             return cb({ type: 'publickey', username, key: raw, passphrase: pass || undefined });
           }
+          // Never switch identities after a key-based terminal login, except for the server's second factor.
+          if (accepted && !partial) { methods.shift(); continue; }
           if (m.type === 'password') {
             if (!ok('password')) { methods.shift(); continue; }
             if (pwTries >= 3) { methods.shift(); continue; }
@@ -312,7 +351,10 @@ class SftpTransfer {
       client.on('error', (e) => {
         if (hostRejected) return done(hostRejected);
         if (canceled) return done(new Error('Abgebrochen'));
-        if (e.level === 'client-authentication') { sec.password = null; return done(new Error('Anmeldung fehlgeschlagen (Permission denied)')); }
+        if (e.level === 'client-authentication') {
+          sec.password = null;
+          return done(new Error(accepted ? 'Anmeldung mit dem SSH-Schlüssel der Sitzung fehlgeschlagen.' : 'Anmeldung fehlgeschlagen (Permission denied)'));
+        }
         done(new Error(e.message || String(e)));
       });
       client.on('close', () => done(new Error(hostRejected ? hostRejected.message : 'Verbindung geschlossen')));
@@ -322,7 +364,7 @@ class SftpTransfer {
         readyTimeout: 30 * 60 * 1000,
         keepaliveInterval: 30000,
         tryKeyboard: true,
-        authHandler: (allowed, partial, cb) => { next(allowed, cb); },
+        authHandler: (allowed, partial, cb) => { next(allowed, partial, cb).catch(done); },
         hostVerifier: verify,
         algorithms: cfg.legacyAlgos ? {
           kex: { append: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'] },

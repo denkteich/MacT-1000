@@ -33,6 +33,7 @@ const fmtSize = (n) => {
 const rjoin = (dir, name) => (dir === '/' ? '' : dir.replace(/\/+$/, '')) + '/' + name;
 const rparent = (dir) => { const d = dir.replace(/\/+$/, ''); const i = d.lastIndexOf('/'); return i <= 0 ? '/' : d.slice(0, i); };
 const errMsg = (e) => String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+const fxSshConfig = p => ({ ...p.cfg, _sessionId: p.sessionId });
 const isSsh = (p) => p && p.cfg && p.cfg.type === 'ssh' && S.panes.has(p.id);
 
 /* ---------- Seitenleisten-Tabs ---------- */
@@ -92,7 +93,7 @@ async function fxList(dir, { quiet = false } = {}) {
   if (!isSsh(p)) return;
   FX.loading = true; FX.error = ''; if (!quiet) FX.syncNote = ''; renderFiles();
   try {
-    const r = await api.fx.list(p.cfg, dir);
+    const r = await api.fx.list(fxSshConfig(p), dir);
     if (FX.pane !== p) return;
     if (r.cwd !== FX.cwd) { FX.sel.clear(); FX.typed = ''; }
     FX.cwd = r.cwd; FX.entries = r.entries; FX.syncNote = '';
@@ -301,7 +302,7 @@ function startJob(p, spec) {
   FX.jobs.set(id, { id, ...spec, label: names.length === 1 ? names[0] : `${names[0]} + ${names.length - 1} weitere`, host: sessionSubtitle(p.cfg),
     state: 'connecting', percent: 0, speed: '', eta: '', file: '', paneId: p.id });
   renderJobs();
-  api.fx.transfer(id, p.cfg, { direction: spec.direction, sources: spec.sources, dest: spec.dest });
+  api.fx.transfer(id, fxSshConfig(p), { direction: spec.direction, sources: spec.sources, dest: spec.dest });
   return id;
 }
 
@@ -326,18 +327,18 @@ function fxOnJob(ev) {
 async function fxMkdir() {
   const name = await promptText('Neuer Ordner', 'Name', '');
   if (!name) return;
-  try { await api.fx.op(FX.pane.cfg, 'mkdir', [rjoin(FX.cwd, name)]); fxList(FX.cwd); } catch (e) { toast(errMsg(e), 5000); }
+  try { await api.fx.op(fxSshConfig(FX.pane), 'mkdir', [rjoin(FX.cwd, name)]); fxList(FX.cwd); } catch (e) { toast(errMsg(e), 5000); }
 }
 async function fxRename(e) {
   const name = await promptText('Umbenennen', 'Neuer Name', e.name);
   if (!name || name === e.name) return;
-  try { await api.fx.op(FX.pane.cfg, 'rename', [rjoin(FX.cwd, e.name), rjoin(FX.cwd, name)]); fxList(FX.cwd); } catch (err) { toast(errMsg(err), 5000); }
+  try { await api.fx.op(fxSshConfig(FX.pane), 'rename', [rjoin(FX.cwd, e.name), rjoin(FX.cwd, name)]); fxList(FX.cwd); } catch (err) { toast(errMsg(err), 5000); }
 }
 async function fxDelete(list) {
   if (!list.length) return;
   const txt = list.length === 1 ? `„${list[0].name}“${list[0].type === 'dir' ? ' (inkl. Inhalt)' : ''}` : `${list.length} Einträge`;
   if (!(await confirmDialog('Löschen', `${txt} auf ${FX.pane.cfg.host} endgültig löschen?`, 'Löschen'))) return;
-  try { await api.fx.op(FX.pane.cfg, 'delete', list.map(e => rjoin(FX.cwd, e.name))); FX.sel.clear(); fxList(FX.cwd); } catch (err) { toast(errMsg(err), 5000); }
+  try { await api.fx.op(fxSshConfig(FX.pane), 'delete', list.map(e => rjoin(FX.cwd, e.name))); FX.sel.clear(); fxList(FX.cwd); } catch (err) { toast(errMsg(err), 5000); }
 }
 function fxCdTerminal(dir) {
   const p = FX.pane;

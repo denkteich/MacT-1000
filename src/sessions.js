@@ -108,7 +108,7 @@ function buildSshArgs(cfg) {
   // Verbindung mit dem Datei-Browser (scp) teilen → keine zweite Passwortabfrage
   if (cfg.shareConnection !== false && !IS_WIN) {
     const { controlPathOpt } = require('./scp');
-    args.push('-o', 'ControlMaster=auto', ...controlPathOpt());
+    args.push('-o', 'ControlMaster=auto', ...controlPathOpt(cfg));
   }
   if (cfg.forwardAgent) args.push('-A');
   if (cfg.x11) args.push('-Y');
@@ -163,17 +163,28 @@ function attachSshAutoPassword(s, cfg, emit) {
 }
 
 class SessionManager {
-  constructor(send) {
+  constructor(send, { trackSshIdentity = false } = {}) {
     this.send = send;
     this.map = new Map();
+    this.trackSshIdentity = trackSshIdentity;
   }
 
   open(id, cfg, size) {
     this.kill(id);
     let seq = 0;
+    let sshAuth;
     const emit = (type, payload) => {
       if (type === 'data') { seq++; this.send('session:data', { id, data: payload, seq }); if (this.tap) this.tap('data', id, payload, seq); return; }
-      if (type === 'exit') { if (this.tap) this.tap('exit', id); this.map.delete(id); this.send('session:exit', { id, ...payload }); }
+      if (type === 'exit') {
+        if (sshAuth && payload.code) {
+          const errors = sshAuth.errors();
+          if (errors.length) emit('data', errors.join('\r\n') + '\r\n');
+        }
+        sshAuth?.close();
+        if (this.tap) this.tap('exit', id);
+        this.map.delete(id);
+        this.send('session:exit', { id, ...payload });
+      }
       else if (type === 'status') this.send('session:status', { id, ...payload });
     };
     const opts = { cols: size && size.cols, rows: size && size.rows };
@@ -193,7 +204,10 @@ class SessionManager {
           const args = buildSshArgs(cfg);
           const shown = args.filter((x, i) => !/^Control(Master|Path)=/.test(x) && !(x === '-o' && /^Control(Master|Path)=/.test(args[i + 1] || '')));
           emit('data', `\x1b[90mssh ${shown.map(a => /\s/.test(a) ? JSON.stringify(a) : a).join(' ')}\x1b[0m\r\n`);
-          s = new PtySession(sshPath(cfg), args, opts, emit);
+          const file = sshPath(cfg);
+          if (this.trackSshIdentity) sshAuth = require('./ssh-identity').observeIdentity(cfg);
+          s = new PtySession(file, [...(sshAuth?.args || []), ...args], opts, emit);
+          s.fileAuth = { cfg: { ...cfg }, file, args, observer: sshAuth };
           if (cfg.password) attachSshAutoPassword(s, cfg, emit);
           break;
         }
@@ -224,6 +238,7 @@ class SessionManager {
           throw new Error('Unbekannter Session-Typ: ' + cfg.type);
       }
     } catch (e) {
+      sshAuth?.close();
       return { ok: false, error: String(e && e.message || e) };
     }
     s._info = { type: cfg.type, label: cfg.name || (cfg.type === 'serial' ? cfg.path : [cfg.user, cfg.host].filter(Boolean).join('@')) || '' };
@@ -232,6 +247,18 @@ class SessionManager {
   }
 
   write(id, data) { const s = this.map.get(id); if (s) s.write(data); }
+  async fileTransferConfig(id, cfg) {
+    if (!this.trackSshIdentity) return cfg;
+    const auth = this.map.get(id)?.fileAuth;
+    if (!auth) {
+      try { return await require('./ssh-identity').resolveConfig(sshPath(cfg), buildSshArgs(cfg), cfg); }
+      catch (_) { return cfg; }
+    }
+    auth.effective ||= require('./ssh-identity').resolveConfig(auth.file, auth.args, auth.cfg);
+    const effective = await auth.effective;
+    auth.result ||= auth.observer?.read();
+    return { ...effective, password: cfg.password, acceptedIdentity: auth.result?.identity };
+  }
   resize(id, c, r) { const s = this.map.get(id); if (s && c > 0 && r > 0) { s.resize(c, r); if (this.tap) this.tap('resize', id, c, r); } }
   kill(id) { const s = this.map.get(id); if (s) { this.map.delete(id); s.kill(); } }
   // Aktive Netzwerk-/Seriell-Verbindungen (für die Rückfrage beim Beenden)

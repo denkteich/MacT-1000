@@ -11,8 +11,9 @@
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('crypto');
 const { execFile } = require('child_process');
-const { splitArgs, expandHome } = require('./ssh-args');
+const { expandHome, fileSshArgs } = require('./ssh-args');
 
 let pty = null;
 const getPty = () => (pty || (pty = require('node-pty')));
@@ -25,8 +26,20 @@ function controlDir() {
   try { fs.chmodSync(d, 0o700); } catch (_) {}
   return d;
 }
-/** %C = Hash aus lokalem Host, Ziel, Port, User (und Jump-Host) – kurz genug für Unix-Sockets */
-function controlPathOpt() { return ['-o', `ControlPath=${path.join(controlDir(), '%C')}`]; }
+function identityProfile(cfg = {}) {
+  const { identityFile, sshBinary } = cfg;
+  const args = fileSshArgs(cfg.extraArgs);
+  return [expandHome(identityFile) || '', sshBinary || '', args, cfg.jumpHost || ''];
+}
+
+/** %C enthält Ziel und Benutzer, aber keinen Schlüssel. Verschiedene Profile dürfen keinen Socket teilen. */
+function controlPathOpt(cfg) {
+  const profile = identityProfile(cfg);
+  const [file, binary, args, jump] = profile;
+  const suffix = file || binary || args.length || jump
+    ? '-' + createHash('sha256').update(JSON.stringify(profile)).digest('hex').slice(0, 12) : '';
+  return ['-o', `ControlPath=${path.join(controlDir(), '%C' + suffix)}`];
+}
 
 function sshBin(cfg) { return cfg.sshBinary || '/usr/bin/ssh'; }
 function scpBin(cfg) {
@@ -51,13 +64,7 @@ function commonOpts(cfg) {
       '-o', 'HostKeyAlgorithms=+ssh-rsa', '-o', 'PubkeyAcceptedAlgorithms=+ssh-rsa',
       '-o', 'Ciphers=+aes128-cbc,aes256-cbc,3des-cbc');
   }
-  // aus den zusätzlichen ssh-Argumenten nur -o-Optionen übernehmen (scp kennt nicht alle ssh-Schalter)
-  const extra = splitArgs(cfg.extraArgs);
-  for (let i = 0; i < extra.length; i++) {
-    if (extra[i] === '-o' && extra[i + 1]) { a.push('-o', extra[++i]); }
-    else if (/^-o./.test(extra[i])) a.push('-o', extra[i].slice(2));
-  }
-  a.push(...controlPathOpt());
+  a.push(...controlPathOpt(cfg), ...fileSshArgs(cfg.extraArgs));
   return a;
 }
 
@@ -87,7 +94,7 @@ class FileTransfer {
     this.connProcs = new Set();
   }
 
-  key(cfg) { return [cfg.username || '', cfg.host, cfg.port || 22, cfg.jumpHost || '', cfg.sshBinary || ''].join('|'); }
+  key(cfg) { return JSON.stringify([cfg.username || '', cfg.host, cfg.port || 22, cfg.jumpHost || '', identityProfile(cfg)]); }
 
   async check(cfg) {
     const r = await run(sshBin(cfg), [...commonOpts(cfg), '-O', 'check', '--', cfg.host], { timeout: 5000 });
@@ -196,6 +203,7 @@ class FileTransfer {
     }
     if (job.canceled) { this.jobs.delete(jobId); ev('done', { ok: false, error: 'Abgebrochen' }); return; }
     const args = [...commonOpts(cfg), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', '-r', '-p'];
+    if (cfg.sshBinary) args.push('-S', sshBin(cfg));
     if (cfg.scpLegacy) args.push('-O');
     if (direction === 'upload') {
       args.push('--', ...sources.map(expandHome), remoteSpec(cfg, dest.endsWith('/') ? dest : dest + '/'));

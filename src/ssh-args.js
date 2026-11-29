@@ -16,6 +16,20 @@ function splitArgs(str, win = process.platform === 'win32') {
   return out;
 }
 
-function expandHome(p) { return p && p.startsWith('~') ? p.replace(/^~/, os.homedir()) : p; }
+function expandHome(p) { return p ? p.replace(process.platform === 'win32' ? /^~(?=[\\/]|$)/ : /^~(?=\/|$)/, os.homedir()) : p; }
 
-module.exports = { splitArgs, expandHome };
+// Only options also understood by scp; do not mistake a different option's value for a flag.
+function fileSshArgs(extraArgs) {
+  const words = splitArgs(extraArgs);
+  const args = [];
+  for (let i = 0; i < words.length; i++) {
+    const m = /^-([oFi])(.+)?$/.exec(words[i]);
+    if (m) {
+      const value = m[2] || words[++i];
+      if (value) args.push(`-${m[1]}`, m[1] === 'o' ? value : expandHome(value));
+    } else if (/^-[BbcDEeIJLlmOPpQRSWw]$/.test(words[i])) i++;
+  }
+  return args;
+}
+
+module.exports = { splitArgs, expandHome, fileSshArgs };

@@ -424,11 +424,15 @@ In einem SSH-Pane auf **⇅** in der Pane-Leiste klicken (oder ⇧⌘F, oder Pan
 
 **Anmeldung:** Terminal und Datei-Browser teilen sich eine SSH-Verbindung (OpenSSH-`ControlMaster`, Sockets unter `~/.mact1000/cm/`). Ist die Terminal-Session angemeldet, gibt es keine zweite Passwort-/2FA-Abfrage. Ist keine Session offen, fragt MacT-1000 einmalig in einem eigenen Dialog nach Passwort bzw. Host-Schlüssel und hält diese Verbindung bis zu 10 Minuten ohne Nutzung offen; beim Beenden von MacT-1000 wird sie geschlossen. Schlüssel aus Schlüsselbund und ssh-agent werden wie gewohnt genutzt.
 
+Eine in der SSH-Session angegebene Schlüsseldatei (auch `-i` oder `-o IdentityFile=…`) gilt auch für den Datei-Browser. Unterschiedliche Schlüsselprofile für dasselbe Ziel verwenden getrennte Verbindungen.
+
 Pro Session (Session bearbeiten) gibt es dazu zwei Optionen:
 - „Verbindung mit Datei-Browser (SCP) teilen“ (Standard: an) – ausschalten, falls die eigene `~/.ssh/config` bereits ControlMaster nutzt oder es Probleme gibt.
 - „Klassisches SCP-Protokoll (scp -O)“ – für Geräte ohne SFTP-Subsystem (z. B. manche Switches, Router, Dropbear). Standard ist das moderne scp über SFTP.
 
 **Unter Windows (ab 1.7.0 per SCP):** Windows-OpenSSH kennt kein ControlMaster, deshalb baut der Datei-Browser eine eigene SSH-Verbindung auf (Bibliothek ssh2) und fragt Passwort, Passphrase oder Host-Schlüssel bei Bedarf selbst ab; ein gespeichertes Passwort der Session (oder das Standard-Passwort des Ordners) wird automatisch verwendet. Schlüssel aus `%USERPROFILE%\.ssh` und der Dienst „OpenSSH Authentication Agent“ werden genutzt, sofern er läuft. Verzeichnisse werden wie auf dem Mac per Shell gelistet, übertragen wird mit dem klassischen SCP-Protokoll (`scp -t`/`scp -f` auf dem Server) – das funktioniert auch auf Servern und Geräten ohne SFTP-Subsystem. Bietet der Server keine Shell, aber SFTP, wird nur das Auflisten über SFTP erledigt. Bis 1.6.0 lief die Windows-Version komplett über SFTP; wer das braucht, startet MacT-1000 mit der Umgebungsvariablen `MACT_FX_BACKEND=sftp`.
+
+Bei einer laufenden OpenSSH-Sitzung mit Schlüsselauthentifizierung wählt der Windows-Datei-Browser anhand des öffentlichen Fingerabdrucks denselben Schlüssel aus der aufgelösten SSH-Konfiguration oder dem Agenten. Ist der Schlüssel nicht mehr verfügbar, wird nicht stillschweigend ein anderer verwendet. Ein verschlüsselter Schlüssel kann erneut nach seiner Passphrase fragen.
 
 Hinweis: Der Browser listet Verzeichnisse per `ls` in einer POSIX-Shell auf dem Server. Auf Geräten ohne Unix-Shell (z. B. Cisco IOS) funktioniert das Durchsuchen nicht; dort ist SCP meist ohnehin nur über die Geräte-CLI nutzbar.
 

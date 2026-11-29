@@ -424,11 +424,15 @@ In an SSH pane click **⇅** in the pane bar (or ⇧⌘F / Ctrl+Shift+D, or pane
 
 **Login (macOS):** terminal and file browser share one SSH connection (OpenSSH `ControlMaster`, sockets in `~/.mact1000/cm/`). If the terminal session is logged in, there is no second password/2FA prompt. If no session is open, MacT-1000 asks once in its own dialog for password or host key and keeps that connection open for up to 10 minutes without use; it is closed when MacT-1000 quits. Keys from the Keychain and ssh-agent are used as usual.
 
+A key file selected in the SSH session (including `-i` or `-o IdentityFile=…`) also applies to the file browser. Different key profiles for the same destination use separate connections.
+
 Per session (Edit session) there are two options:
 - "Share connection with file browser (SCP)" (default: on) – turn off if your own `~/.ssh/config` already uses ControlMaster or there are problems.
 - "Classic SCP protocol (scp -O)" – for devices without an SFTP subsystem (e.g. some switches, routers, Dropbear). The default is modern scp over SFTP.
 
 **On Windows (SCP from 1.7.0):** Windows OpenSSH has no ControlMaster, so the file browser opens its own SSH connection (ssh2 library) and asks for password, passphrase or host key itself when needed; a stored session password (or the folder's default password) is used automatically. Keys from `%USERPROFILE%\.ssh` and the "OpenSSH Authentication Agent" service are used if it is running. Directories are listed via the shell as on the Mac; transfers use the classic SCP protocol (`scp -t`/`scp -f` on the server) – this also works on servers and devices without an SFTP subsystem. If the server offers no shell but SFTP, only listing is done via SFTP. Up to 1.6.0 the Windows version used SFTP throughout; if you need that, start MacT-1000 with the environment variable `MACT_FX_BACKEND=sftp`.
+
+For a running OpenSSH session authenticated with a key, the Windows file browser selects the same key from the resolved SSH configuration or the agent using its public fingerprint. If the key is no longer available, it does not silently switch to another one. For an encrypted key, it may ask for the passphrase again.
 
 Note: the browser lists directories via `ls` in a POSIX shell on the server. On devices without a Unix shell (e.g. Cisco IOS) browsing does not work; there SCP is usually only usable via the device CLI anyway.
 

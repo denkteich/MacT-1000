@@ -10,6 +10,7 @@ const T = (x) => i18n.t(x);
 
 let win = null;
 const IS_WIN = process.platform === 'win32';
+const FX_MODE = process.env.MACT_FX_BACKEND || (IS_WIN ? 'scpwin' : 'scp');
 // Windows (portable EXE): Pfad der gestarteten .exe – nicht der entpackte Ordner im Temp-Verzeichnis
 const winExe = () => process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
 
@@ -160,7 +161,7 @@ ipcMain.handle('ext:installCli', async () => {
 });
 const sessions = new SessionManager((channel, payload) => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
-});
+}, { trackSshIdentity: FX_MODE === 'sftp' || FX_MODE === 'scpwin' });
 
 // ---------- Pane-Freigabe (andere MacT-1000 schauen zu oder schreiben mit) ----------
 const shareMod = require('./share');
@@ -603,7 +604,6 @@ async function importSessions() {
 // ---------- Dateiübertragung (scp) ----------
 // Windows-OpenSSH kennt kein ControlMaster → dort eigene SSH-Verbindung (ssh2) mit SCP-Übertragung.
 // MACT_FX_BACKEND=sftp bzw. =scpwin wählt das Verfahren ausdrücklich (Tests, Rückfalloption).
-const FX_MODE = process.env.MACT_FX_BACKEND || (IS_WIN ? 'scpwin' : 'scp');
 const FxBackend = FX_MODE === 'sftp' ? require('./sftp').SftpTransfer : FX_MODE === 'scpwin' ? require('./scp-win').ScpTransfer : require('./scp').FileTransfer;
 const askWaiters = new Map();
 let askSeq = 0;
@@ -620,10 +620,28 @@ const fx = new FxBackend(
 );
 ipcMain.on('fx:answer', (_e, reqId, value) => { const r = askWaiters.get(reqId); if (r) { askWaiters.delete(reqId); r(value); } });
 const fxErr = (e) => { throw new Error(String(e && e.message || e)); };
-ipcMain.handle('fx:list', (_e, cfg, dir) => fx.list(cfg, dir).catch(fxErr));
-ipcMain.handle('fx:op', (_e, cfg, name, args) => fx.op(cfg, name, args).catch(fxErr));
-ipcMain.on('fx:transfer', (_e, jobId, cfg, spec) => { fx.transfer(jobId, cfg, spec); });
-ipcMain.on('fx:cancel', (_e, jobId) => fx.cancel(jobId));
+const fxConfig = ({ _sessionId, ...cfg }) => sessions.fileTransferConfig(_sessionId, cfg);
+const fxPending = new Map();
+ipcMain.handle('fx:list', (_e, cfg, dir) => fxConfig(cfg).then(c => fx.list(c, dir)).catch(fxErr));
+ipcMain.handle('fx:op', (_e, cfg, name, args) => fxConfig(cfg).then(c => fx.op(c, name, args)).catch(fxErr));
+ipcMain.on('fx:transfer', async (_e, jobId, cfg, spec) => {
+  const pending = { canceled: false };
+  fxPending.set(jobId, pending);
+  try {
+    const c = await fxConfig(cfg);
+    fxPending.delete(jobId);
+    if (pending.canceled) throw new Error('Abgebrochen');
+    await fx.transfer(jobId, c, spec);
+  } catch (e) {
+    fxPending.delete(jobId);
+    toWin('fx:job', { id: jobId, type: 'done', ok: false, error: pending.canceled ? 'Abgebrochen' : String(e.message || e) });
+  }
+});
+ipcMain.on('fx:cancel', (_e, jobId) => {
+  const pending = fxPending.get(jobId);
+  if (pending) pending.canceled = true;
+  else fx.cancel(jobId);
+});
 ipcMain.handle('fx:pickUpload', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Dateien hochladen', buttonLabel: 'Hochladen', properties: ['openFile', 'openDirectory', 'multiSelections', 'showHiddenFiles'] });
   return r.canceled ? [] : r.filePaths;
