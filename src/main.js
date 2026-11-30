@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const store = require('./store');
 const { SessionManager } = require('./sessions');
+const { PaneLogs, logFilename } = require('./pane-log');
 const i18n = require('../renderer/i18n.js');
 const T = (x) => i18n.t(x);
 
@@ -100,6 +101,42 @@ ipcMain.on('ext:logWrite', (_e, f, text) => {
   if (!extLogs.has(f)) return;
   try { fs.appendFileSync(f, String(text)); } catch (_) {}
 });
+
+// Interaktives Logging: nur App-Ordner, Desktop oder ein nativ ausgewählter Ordner.
+const paneLogDefault = () => path.join(app.getPath('userData'), 'logs');
+const paneLogPicked = new WeakMap();
+const paneLogs = new PaneLogs((id, error) => {
+  if (win && !win.isDestroyed()) win.webContents.send('paneLog:error', { id, error: error.code || error.message });
+});
+ipcMain.handle('paneLog:locations', () => ({ dir: paneLogDefault(), desktop: app.getPath('desktop') }));
+ipcMain.handle('paneLog:browse', async (e, current) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+    title: 'Ordner für die Protokolldatei auswählen',
+    defaultPath: typeof current === 'string' && fs.existsSync(current) ? current : app.getPath('userData'),
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (r.canceled || !r.filePaths.length) return null;
+  const dir = r.filePaths[0];
+  if (!paneLogPicked.has(e.sender)) paneLogPicked.set(e.sender, new Set());
+  paneLogPicked.get(e.sender).add(dir);
+  return dir;
+});
+ipcMain.handle('paneLog:start', (e, id, dir, filename) => {
+  const session = sessions.map.get(id);
+  if (!session || session._info.type === 'rdp') return { error: 'Keine aktive Terminal-Sitzung.' };
+  const name = logFilename(filename);
+  if (!name) return { error: 'Ungültiger Dateiname.' };
+  const isDefault = dir === paneLogDefault();
+  if (!isDefault && dir !== app.getPath('desktop') && !paneLogPicked.get(e.sender)?.has(dir)) return { error: 'Bitte einen Zielordner auswählen.' };
+  try {
+    if (isDefault) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return { file: paneLogs.start(id, dir, name) };
+  } catch (error) {
+    if (error.code === 'EEXIST') return { error: 'Die Datei existiert bereits. Bitte einen anderen Namen wählen.' };
+    return { error: 'Protokolldatei konnte nicht geöffnet werden.', detail: error.code || error.message };
+  }
+});
+ipcMain.on('paneLog:stop', (_e, id) => paneLogs.stop(id));
 // --share-info: Verbindungsdaten einer Freigabe als JSON schreiben (nur für den Benutzer lesbar)
 ipcMain.handle('share:writeInfo', (_e, p, data) => {
   const f = extLogPath(p);
@@ -182,8 +219,8 @@ const shareHost = new shareMod.ShareHost({
   })
 });
 sessions.tap = (kind, id, a, b) => {
-  if (kind === 'data') shareHost.onData(id, a, b);
-  else if (kind === 'exit') shareHost.onExit(id);
+  if (kind === 'data') { paneLogs.data(id, a); shareHost.onData(id, a, b); }
+  else if (kind === 'exit') { paneLogs.stop(id); shareHost.onExit(id); }
   else if (kind === 'resize') shareHost.onResize(id, a, b);
 };
 const shareDefaultName = () => { const st = store.getSettings(); return st.shareViewerName || `${require('os').userInfo().username}@${require('os').hostname()}`; };
@@ -246,7 +283,7 @@ function createWindow() {
     store.saveSettings({ ...store.getSettings(), windowWidth: w, windowHeight: h });
   });
   win.on('close', (e) => { if (!confirmQuit()) e.preventDefault(); });
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { paneLogs.stopAll(); win = null; });
   // Links aus dem Terminal im Standardbrowser öffnen
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
 }
@@ -698,7 +735,7 @@ ipcMain.handle('shared:pickDir', async (_e, def) => {
 ipcMain.handle('session:open', async (_e, id, cfg, size) => sessions.open(id, cfg, size));
 ipcMain.on('session:write', (_e, id, data) => sessions.write(id, data));
 ipcMain.on('session:resize', (_e, id, cols, rows) => sessions.resize(id, cols, rows));
-ipcMain.on('session:kill', (_e, id) => sessions.kill(id));
+ipcMain.on('session:kill', (_e, id) => { paneLogs.stop(id); sessions.kill(id); });
 ipcMain.handle('session:action', (_e, id, action, arg) => sessions.action(id, action, arg));
 
 ipcMain.handle('serial:list', async () => {

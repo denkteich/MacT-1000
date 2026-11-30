@@ -526,12 +526,21 @@ Sessions werden dabei nicht neu aufgebaut – SSH-, Telnet- und serielle Verbind
 - **Standard-Passwort pro Ordner (ab 1.7.0):** Rechtsklick auf einen Ordner → **„Standard-Passwort festlegen…“**. Es gilt für alle SSH- und Telnet-Sessions in diesem Ordner und in allen Unterordnern, die kein eigenes Passwort haben – praktisch, wenn z. B. alle Switche eines Standorts dasselbe Passwort nutzen. Hat ein Unterordner ein eigenes Standard-Passwort, gilt dieses (der nächstgelegene Ordner gewinnt). Ein eigenes Passwort der Session hat immer Vorrang. Ordner mit Standard-Passwort tragen in der Liste die Markierung **PW**; der Session-Dialog zeigt im leeren Passwortfeld „leer = Standard-Passwort des Ordners …“. Es wird wie die Session-Passwörter verschlüsselt gespeichert (macOS-Schlüsselbund bzw. Windows DPAPI), wandert beim Umbenennen und Verschieben des Ordners mit und wird beim Löschen des Ordners entfernt. Der Datei-Browser nutzt es ebenfalls. Es bleibt auf dem jeweiligen Rechner und wird nicht über den Netzordner verteilt; im Konfigurations-Export mit Passwörtern ist es enthalten. Ändern oder entfernen: erneut Rechtsklick → „Standard-Passwort ändern…“.
 - **Schlüsselbund-Zugriff:** Da die App nicht mit einer Apple-Entwickler-ID signiert ist, fragt macOS nach einem Update evtl. „MacT-1000 möchte auf den Schlüssel „MacT-1000 Safe Storage“ zugreifen“ – mit dem Mac-Passwort und **Immer erlauben** bestätigen. Wird der Zugriff verweigert, bleiben die Passwörter verschlüsselt erhalten (früher gingen sie dabei verloren); die Session zeigt dann „gesperrt“ und das Passwort kann neu eingegeben werden.
 
+## Terminalausgabe pro Pane protokollieren
+
+1. Oben im verbundenen Pane auf **Log** klicken. Dateiname und Zielordner werden vor dem Start angezeigt. Standard ist `logs` im App-Datenordner: `~/Library/Application Support/MacT-1000/logs` unter macOS bzw. `%APPDATA%\MacT-1000\logs` unter Windows.
+2. Mit **Durchsuchen…** einen anderen Ordner wählen oder mit **⌘D** (Mac), **Strg+D** (Windows) bzw. dem Desktop-Knopf zum Desktop wechseln. Im Mac-Terminal teilt ⌘D wie bisher das Pane. Vorhandene Dateien werden nicht überschrieben.
+3. **Protokoll starten** schreibt ab sofort nur die neue Terminalausgabe als UTF-8-Klartext ohne ANSI-Farbcodes. Der Log-Schalter zeigt die aktive Aufzeichnung an. Ein erneuter Klick, das Trennen bzw. Neuverbinden der Sitzung oder das Schließen des Panes beendet das Protokoll.
+
+Tastatureingaben werden nicht separat aufgezeichnet. Was die Shell oder das Gerät im Terminal ausgibt oder zurückspiegelt, kann jedoch im Log stehen; behandle die Datei entsprechend. RDP läuft in einem externen Programm und kann hier nicht aufgezeichnet werden. Die Option `--log` für externe Aufrufe bleibt unverändert.
+
 ## Tastenkürzel
 
 Unter Windows bleibt Strg+Buchstabe für die Shell frei (Strg+C, Strg+D, Strg+R …); Programmfunktionen liegen auf Strg+Umschalt bzw. Alt+Umschalt. Strg+C kopiert, wenn Text markiert ist, Strg+V fügt ein. Tooltips, Menüs und Kontextmenüs (Rechtsklick bzw. `⋯` im Pane, Tab, Session-Liste, Makros; ab 1.8.3) zeigen jeweils das Kürzel des laufenden Systems rechts neben dem Eintrag.
 
 | Funktion | Mac | Windows |
 |---|---|---|
+| Desktop als Ziel im Pane-Log-Dialog wählen | ⌘D | Strg+D |
 | Neuer Tab mit lokaler Shell | ⌘T | Strg+Umschalt+T |
 | Neue Session | ⌘N | Strg+Umschalt+S |
 | Quick Connect | ⌘K | Strg+Umschalt+K |

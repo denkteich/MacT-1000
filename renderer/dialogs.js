@@ -80,6 +80,66 @@ function readForm(root) {
   return o;
 }
 
+async function paneLogDialog(pane, id) {
+  const { dir, desktop } = await api.paneLog.locations();
+  const isCurrent = () => S.panes.has(pane.id) && pane.sessionId === id && pane.state === 'running';
+  if (!isCurrent()) return;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const safeTitle = [...pane.title.replace(/[^\p{L}\p{N}_.@-]+/gu, '_')].slice(0, 45).join('');
+  const name = inp('logFilename', `pane-${safeTitle}-${stamp}.log`, { maxlength: 180, autofocus: true });
+  const folder = inp('logFolder', dir, { readonly: true });
+  const message = h('p', { class: 'pane-log-error', role: 'alert', hidden: true });
+  const showError = (text, detail) => { message.textContent = tx(text) + (detail ? ` (${detail})` : ''); message.hidden = false; };
+  const setFolder = (target) => { folder.value = target; message.hidden = true; };
+  let busy = false, closed = false, startBtn;
+  const setBusy = (value) => { busy = value; startBtn.disabled = browse.disabled = desktopBtn.disabled = value; };
+  const browse = h('button', { type: 'button', class: 'btn', onclick: async () => {
+    setBusy(true);
+    try { const selected = await api.paneLog.browse(folder.value); if (selected) setFolder(selected); }
+    catch (_) { showError('Zielordner konnte nicht ausgewählt werden.'); }
+    finally { setBusy(false); }
+  } }, 'Durchsuchen…');
+  const desktopBtn = h('button', { type: 'button', class: 'btn', 'data-pane-log-desktop': true, onclick: () => setFolder(desktop) },
+    IS_WIN ? 'Desktop (Strg+D)' : 'Desktop (⌘D)');
+  await new Promise(resolve => {
+    const { box } = openModal({
+      title: 'Pane-Protokoll speichern',
+      body: h('div', null, field('Dateiname', name), field('Zielordner', folder),
+        h('div', { class: 'pane-log-locations' }, browse, desktopBtn),
+        h('p', { class: 'hint' }, 'Ab dem Start wird nur neue Terminalausgabe als Klartext gespeichert.'), message),
+      buttons: [
+        { label: 'Abbrechen', click: () => {} },
+        { label: 'Protokoll starten', cls: 'primary', click: async () => {
+          if (busy) return false;
+          if (!isCurrent()) return;
+          setBusy(true);
+          try {
+            const r = await api.paneLog.start(id, folder.value, name.value);
+            if (r.error) { showError(r.error, r.detail); return false; }
+            if (closed || !isCurrent()) { api.paneLog.stop(id); return; }
+            pane.logFile = r.file;
+            pane.updateLogUi();
+          } catch (_) {
+            showError('Protokolldatei konnte nicht geöffnet werden.');
+            return false;
+          } finally { setBusy(false); }
+        } }
+      ],
+      onClose: () => { closed = true; resolve(); }
+    });
+    startBtn = $('.modal-foot .primary', box);
+    box.addEventListener('keydown', (event) => {
+      const shortcut = IS_WIN ? event.ctrlKey && !event.metaKey : event.metaKey && !event.ctrlKey;
+      if (shortcut && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'd') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!busy) setFolder(desktop);
+      }
+    });
+    name.focus();
+  });
+}
+
 const BAUD_RATES = [300, 1200, 2400, 4800, 9600, 14400, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
 
 /**

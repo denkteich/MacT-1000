@@ -526,12 +526,21 @@ Sessions are not re-established in the process – SSH, Telnet and serial connec
 - **Default password per folder (from 1.7.0):** right-click a folder → **"Set default password…"**. It applies to all SSH and Telnet sessions in this folder and all its subfolders that have no password of their own – handy if e.g. all switches of a site share one password. If a subfolder has its own default password, that one applies (the nearest folder wins). A session's own password always takes precedence. Folders with a default password show the marker **PW** in the list; the session dialog shows "empty = default password of folder …" in the empty password field. It is stored encrypted like session passwords (macOS Keychain or Windows DPAPI), moves along when the folder is renamed or moved and is removed when the folder is deleted. The file browser uses it as well. It stays on the respective computer and is not distributed via the network folder; it is included in a configuration export with passwords. To change or remove it: right-click again → "Change default password…".
 - **Keychain access (macOS):** since the app is not signed with an Apple Developer ID, after an update macOS may ask "MacT-1000 wants to access key "MacT-1000 Safe Storage"" – confirm with your Mac password and **Always Allow**. If access is denied, the passwords stay stored encrypted; the session shows "locked" and the password can be entered again.
 
+## Log terminal output per pane
+
+1. Click **Log** in the header of a connected pane. The dialog shows the file name and destination before logging starts. The default is the `logs` subfolder in the app data directory: `~/Library/Application Support/MacT-1000/logs` on macOS and `%APPDATA%\MacT-1000\logs` on Windows.
+2. Use **Browse…** to select another folder, or choose your desktop with **⌘D** (Mac), **Ctrl+D** (Windows), or the Desktop button. In the Mac terminal, ⌘D still splits the pane. Existing files are not overwritten.
+3. **Start logging** records new terminal output as UTF-8 plain text without ANSI color codes. The Log button shows when logging is active. Click it again to stop; disconnecting or reconnecting the session, or closing the pane, also stops logging.
+
+Keystrokes are not logged separately. Output and input echoed by the shell or device can still appear in the log, so treat the file accordingly. RDP runs in a separate application and cannot be recorded here. The `--log` option for external launches is unchanged.
+
 ## Keyboard shortcuts
 
 On Windows, Ctrl+letter stays free for the shell (Ctrl+C, Ctrl+D, Ctrl+R …); program functions are on Ctrl+Shift or Alt+Shift. Ctrl+C copies when text is selected, Ctrl+V pastes. Tooltips, menus and context menus (right-click or `⋯` in the pane, tab, session list, macros; from 1.8.3) always show the shortcut of the running system to the right of the entry.
 
 | Function | Mac | Windows |
 |---|---|---|
+| Select Desktop in the pane log dialog | ⌘D | Ctrl+D |
 | New tab with local shell | ⌘T | Ctrl+Shift+T |
 | New session | ⌘N | Ctrl+Shift+S |
 | Quick Connect | ⌘K | Ctrl+Shift+K |

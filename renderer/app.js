@@ -50,6 +50,7 @@ class Pane {
     this.shareEl = h('span', { class: 'share-ind', hidden: true, onclick: (e) => { e.stopPropagation(); shareIndClick(this); } });
     this.header = h('div', { class: 'pane-header' },
       this.badge, this.titleEl, this.macroEl, this.shareEl, h('span', { class: 'grow' }),
+      (this.logBtn = btn('Log', 'Pane-Protokoll starten…', () => this.togglePaneLog(), 'pane-log-btn')),
       this.bcBtn,
       (this.fxBtn = btn('⇅', 'Dateien per SCP übertragen (⇧⌘F)', () => toggleFiles(this), 'fx-btn')),
       btn('', 'Vertikal teilen – nebeneinander (⌘D)', () => splitPane(this, 'row'), 'ic-split-v'),
@@ -57,7 +58,7 @@ class Pane {
       btn('⤢', 'Maximieren (⇧⌘↩)', () => toggleZoom(this)),
       btn('⋯', 'Pane-Menü', (e) => this.showMenu(e.clientX, e.clientY)),
       btn('×', 'Pane schließen (⌘W)', () => requestClosePane(this), 'close'));
-    this.header.addEventListener('dblclick', () => toggleZoom(this));
+    this.header.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) toggleZoom(this); });
     // Pane an der Kopfzeile greifen und auf ein anderes Pane / einen anderen Tab ziehen
     this.header.draggable = true;
     this.header.addEventListener('dragstart', (e) => {
@@ -251,6 +252,7 @@ class Pane {
     this.fit();
     if (this.macroRun) this.macroRun.stop('', true);
     if (this.sessionId) { S.bySession.delete(this.sessionId); api.kill(this.sessionId); }
+    this.logFile = null;
     this.sessionId = uid('s');
     S.bySession.set(this.sessionId, this);
     this.state = 'connecting';
@@ -512,6 +514,7 @@ class Pane {
     if (this.macroRun) this.macroRun.stop('Session beendet');
     if (REC.pane === this) stopRecording();
     this.state = 'exited';
+    this.logFile = null;
     if (this.sessionId) S.bySession.delete(this.sessionId);
     this.sessionId = null;
     this.updateHeader();
@@ -582,9 +585,36 @@ class Pane {
     this.el.classList.toggle('bc', S.multiInput && this.broadcast);
     this.bcBtn.classList.toggle('on', this.broadcast);
     this.fxBtn.hidden = !(this.cfg && this.cfg.type === 'ssh');
+    this.updateLogUi();
     shareUi(this);
     const t = this.tab; if (t) renderTabBarSoon();
     if (this === activePane()) updateStatus();
+  }
+
+  updateLogUi() {
+    const active = !!this.logFile;
+    this.logBtn.disabled = this.state !== 'running' || this.cfg?.type === 'rdp';
+    this.logBtn.classList.toggle('on', active);
+    this.logBtn.setAttribute('aria-pressed', String(active));
+    this.logBtn.title = active ? `Pane-Protokoll stoppen: ${this.logFile}` :
+      (this.cfg?.type === 'rdp' ? 'RDP läuft in einem externen Programm.' : 'Pane-Protokoll starten…');
+    this.logBtn.setAttribute('aria-label', this.logBtn.title);
+  }
+
+  async togglePaneLog() {
+    if (this.logBtn.disabled || this.logDialog) return;
+    const id = this.sessionId;
+    if (this.logFile) {
+      api.paneLog.stop(id);
+      this.logFile = null;
+      this.updateLogUi();
+      this.focus();
+      return;
+    }
+    this.logDialog = true;
+    try { await paneLogDialog(this, id); }
+    catch (_) { toast(tx('Protokolldialog konnte nicht geöffnet werden.'), 6000); }
+    finally { this.logDialog = false; }
   }
 
   toggleBroadcast(v) {
@@ -1815,7 +1845,12 @@ const COMMANDS = {
   closeTab: () => { if ($('.modal-backdrop')) return; requestCloseTab(); },
   nextPaneGlobal: () => cyclePaneGlobal(1),
   prevPaneGlobal: () => cyclePaneGlobal(-1),
-  splitV: () => splitPane(activePane(), 'row'),
+  splitV: () => {
+    // macOS may consume Cmd+D in the native menu before the dialog's DOM handler sees it.
+    const desktop = !IS_WIN && $('#modal-root > .modal-backdrop:last-child [data-pane-log-desktop]');
+    if (desktop) { desktop.click(); return; }
+    splitPane(activePane(), 'row');
+  },
   splitH: () => splitPane(activePane(), 'column'),
   duplicate: () => duplicatePane(),
   duplicateTab: () => duplicateTab(),
@@ -1934,6 +1969,11 @@ async function init() {
 
   api.onData(({ id, data, seq }) => S.bySession.get(id)?.onData(data, seq));
   api.onExit((info) => { const p = S.bySession.get(info.id); if (p) p.onExit(info); });
+  api.paneLog.onError(({ id, error }) => {
+    const p = S.bySession.get(id);
+    if (p) { p.logFile = null; p.updateLogUi(); }
+    toast(tx(`Protokolldatei konnte nicht geschrieben werden: ${error}`), 6000);
+  });
   api.onStatus(({ id, share }) => { const p = S.bySession.get(id); if (p && share) shareViewStatus(p, share); });
   initShare();
   api.onMenu(runCommand);

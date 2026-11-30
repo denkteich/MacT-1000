@@ -37,6 +37,13 @@ contextBridge.exposeInMainWorld('api', {
   resize: (id, c, r) => ipcRenderer.send('session:resize', id, c, r),
   kill: (id) => ipcRenderer.send('session:kill', id),
   action: (id, a, arg) => ipcRenderer.invoke('session:action', id, a, arg),
+  paneLog: {
+    locations: () => ipcRenderer.invoke('paneLog:locations'),
+    browse: (dir) => ipcRenderer.invoke('paneLog:browse', dir),
+    start: (id, dir, name) => ipcRenderer.invoke('paneLog:start', id, dir, name),
+    stop: (id) => ipcRenderer.send('paneLog:stop', id),
+    onError: (cb) => ipcRenderer.on('paneLog:error', (_e, p) => cb(p))
+  },
 
   listSerial: () => ipcRenderer.invoke('serial:list'),
   rdpClients: () => ipcRenderer.invoke('rdp:clients'),

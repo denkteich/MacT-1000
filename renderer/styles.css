@@ -142,6 +142,12 @@ body.resizing .pane-body { pointer-events: none; }
 .p-btn:hover { background: var(--bg4); color: var(--text); }
 .p-btn.close:hover { background: var(--danger); color: #fff; }
 .p-btn.bc-btn { font-size: 12px; }
+.p-btn.pane-log-btn { font-size: 11px; }
+.p-btn.pane-log-btn:disabled { opacity: .46; background: none; }
+.p-btn.pane-log-btn.on { color: #ff9a94; background: rgba(224, 108, 117, .18); }
+.p-btn.pane-log-btn.on::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 4px; }
+.pane-log-locations { display: flex; flex-wrap: wrap; gap: 8px; }
+.pane-log-error { color: var(--warn); }
 .p-btn.bc-btn.on { color: var(--warn); }
 body.multi-on .p-btn.bc-btn.on { background: var(--warn); color: #1b1d23; }
 .pane-body { flex: 1; min-height: 0; position: relative; }
