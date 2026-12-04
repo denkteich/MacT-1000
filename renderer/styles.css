@@ -80,7 +80,8 @@ body.win #topbar { -webkit-app-region: no-drag; }
 .folder-empty.drop-folder { opacity: 1; }
 .sess { display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px calc(16px + var(--d, 0) * 14px); cursor: default; border-left: 2px solid transparent; }
 .sess:hover { background: var(--bg3); }
-.sess.selected { background: var(--bg4); border-left-color: var(--accent); }
+#session-tree:not(.has-search-selection) .sess.selected, .sess.search-active { background: var(--bg4); border-left-color: var(--accent); }
+.sess.search-active { outline: 1px solid var(--accent); outline-offset: -1px; }
 .s-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .s-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }

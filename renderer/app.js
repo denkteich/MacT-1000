@@ -11,6 +11,7 @@ const S = {
   bySession: new Map(),  // sessionId -> Pane
   multiInput: false,
   selectedSessionId: null,
+  searchResultId: null,
   collapsed: new Set(JSON.parse(localStorage.getItem('collapsedFolders') || '[]'))
 };
 
@@ -1552,10 +1553,53 @@ function saveSession(cfg) {
   return c;
 }
 
+function selectSessionSearchResult(row) {
+  const tree = $('#session-tree'), input = $('#side-filter');
+  S.searchResultId = row?.dataset.sessionId ?? null;
+  for (const option of $$('.sess[role=option]', tree)) {
+    const active = option === row;
+    option.classList.toggle('search-active', active);
+    option.setAttribute('aria-selected', String(active));
+  }
+  tree.classList.toggle('has-search-selection', !!row);
+  if (row) input.setAttribute('aria-activedescendant', row.id);
+  else input.removeAttribute('aria-activedescendant');
+  $('#side-search-create kbd').hidden = !!row;
+}
+
+function sessionSearchKey(e) {
+  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || $('.modal-backdrop') || !e.currentTarget.value.trim()) return;
+  const key = e.key;
+  if (key === 'Enter') {
+    e.preventDefault();
+    if (e.repeat) return;
+    const result = S.searchResultId !== null && S.sessions.find(s => s.id === S.searchResultId);
+    if (result) openSaved(result, 'tab');
+    else newSessionFromSearch();
+  } else if (key === 'ArrowDown' || key === 'ArrowUp') {
+    const rows = $$('#session-tree .sess[role=option]');
+    if (!rows.length) return;
+    e.preventDefault();
+    const i = rows.findIndex(row => row.dataset.sessionId === S.searchResultId);
+    const step = key === 'ArrowDown' ? 1 : -1;
+    const index = i < 0 ? (step === 1 ? 0 : rows.length - 1) : (i + step + rows.length) % rows.length;
+    const next = rows[index];
+    selectSessionSearchResult(next);
+    next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  } else if (key === 'Escape' && S.searchResultId !== null) {
+    e.preventDefault();
+    selectSessionSearchResult(null);
+  }
+}
+
 function renderSidebar() {
   const tree = $('#session-tree');
   tree.textContent = '';
-  const q = $('#side-filter').value.trim().toLowerCase();
+  const input = $('#side-filter');
+  const q = input.value.trim().toLowerCase();
+  input.setAttribute('aria-expanded', String(!!q));
+  if (q) tree.setAttribute('role', 'listbox');
+  else tree.removeAttribute('role');
   $('#side-search-create').hidden = !q;
   const items = S.sessions.filter(s => !q || (sessionTitle(s) + ' ' + sessionSubtitle(s) + ' ' + (s.folder || '') + ' ' + s.type).toLowerCase().includes(q));
   const allFolders = folders();
@@ -1577,12 +1621,24 @@ function renderSidebar() {
   count(root);
   const byTitle = (a, b) => sessionTitle(a).localeCompare(sessionTitle(b), 'de', { numeric: true });
 
+  let resultNumber = 0, selectedResult = null;
   const renderSession = (s, folderName, depth) => {
     const item = h('div', { class: 'sess' + (S.selectedSessionId === s.id ? ' selected' : ''), draggable: 'true', style: { '--d': depth }, title: `${TYPE_META[s.type]?.label}: ${sessionSubtitle(s)}\nDoppelklick: öffnen · Ziehen auf ein Pane: geteilt öffnen · Ziehen auf einen Ordner: verschieben` },
       h('span', { class: 'badge', style: { color: TYPE_META[s.type]?.color } }, TYPE_META[s.type]?.icon),
       h('span', { class: 's-text' }, h('span', { class: 's-name' }, sessionTitle(s)), h('span', { class: 's-sub' }, sessionSubtitle(s))),
       s.color ? h('span', { class: 's-dot', style: { background: s.color } }) : null);
-    item.addEventListener('click', () => { S.selectedSessionId = s.id; $$('.sess.selected').forEach(x => x.classList.remove('selected')); item.classList.add('selected'); });
+    if (q) {
+      item.id = 'session-search-option-' + (++resultNumber);
+      item.dataset.sessionId = s.id;
+      item.setAttribute('role', 'option');
+      if (s.id === S.searchResultId) selectedResult = item;
+    }
+    item.addEventListener('click', () => {
+      S.selectedSessionId = s.id;
+      $$('.sess.selected').forEach(x => x.classList.remove('selected'));
+      item.classList.add('selected');
+      if (q) selectSessionSearchResult(item);
+    });
     item.addEventListener('dblclick', () => openSaved(s, 'tab'));
     item.addEventListener('dragstart', (e) => { e.dataTransfer.setData('application/x-mact-session', s.id); e.dataTransfer.effectAllowed = 'copyMove'; document.body.classList.add('dragging'); });
     item.addEventListener('dragend', () => document.body.classList.remove('dragging'));
@@ -1663,6 +1719,7 @@ function renderSidebar() {
   if (root.sessions.length || (!q && allFolders.length && S.sessions.length)) renderFolder(root, 0, true);
   if (q && !items.length) tree.appendChild(h('div', { class: 'side-empty' }, 'Keine passenden Sessions.'));
   if (!q && !S.sessions.length) tree.appendChild(h('div', { class: 'side-empty' }, 'Noch keine Sessions.', h('br'), h('button', { class: 'btn small', onclick: () => newSessionDialog() }, 'Session anlegen')));
+  selectSessionSearchResult(selectedResult);
   $('#side-count').textContent = `${S.sessions.length} Sessions` + (allFolders.length ? ` · ${allFolders.length} Ordner` : '');
 }
 
@@ -1997,7 +2054,7 @@ async function init() {
   });
   $('#side-add').addEventListener('click', () => newSessionDialog());
   $('#side-search-create').addEventListener('click', newSessionFromSearch);
-  $('#side-filter').addEventListener('input', renderSidebar);
+  $('#side-filter').addEventListener('input', () => { S.searchResultId = null; renderSidebar(); });
   // Rechtsklick auf freie Fläche der Session-Liste: Ordner / Session anlegen
   $('#session-tree').addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -2008,11 +2065,7 @@ async function init() {
   });
   // Drop auf freie Fläche: Session aus dem Ordner nehmen
   sessionDropTarget($('#session-tree'), ROOT_FOLDER);
-  $('#side-filter').addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    e.preventDefault();
-    if (!e.repeat) newSessionFromSearch();
-  });
+  $('#side-filter').addEventListener('keydown', sessionSearchKey);
   const quick = $('#quick-input');
   quick.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {

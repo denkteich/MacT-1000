@@ -573,7 +573,9 @@ On Windows, Ctrl+letter stays free for the shell (Ctrl+C, Ctrl+D, Ctrl+R …); p
 | Export entire configuration | ⇧⌘E | – (File menu) |
 | Font size larger / smaller / default | ⌘+ / ⌘- / ⌘0 | Ctrl++ / Ctrl+- / Ctrl+0 |
 | Confirm dialog | ⌘↩ | Ctrl+Enter |
-| Create a new session from an active session search | Enter in the search box | Enter in the search box |
+| Select a session search result | ↑ / ↓ in the search box | ↑ / ↓ in the search box |
+| Open the selected result in a new tab | Enter in the search box | Enter in the search box |
+| Create a new session from an active session search | Enter with no result selected | Enter with no result selected |
 | Word back / forward | ⌥← / ⌥→ | Ctrl+← / Ctrl+→ (depending on the shell) |
 | Start / end of line | fn← / fn→ or Ctrl+A / Ctrl+E | Home / End or Ctrl+A / Ctrl+E |
 | Full screen / developer tools | ⌃⌘F / ⌥⌘I | F11 / F12 |
@@ -582,7 +584,7 @@ Ended sessions can be reconnected with ⌘R or Ctrl+Shift+R (Enter deliberately 
 
 ### Folders in the session list
 
-**Create new session…** is available below the results, even when there are no matches. Click it or press **Enter** in the search box to open the editor. A hostname or IP address is suggested as the host; other search text is suggested as the name. Double-click a result to open an existing session.
+Use **↑** and **↓** in the search box to select a result. Press **Enter** to open it in a new tab, just like double-clicking. **Esc** clears the selection without clearing the search text. **Create new session…** is available below the results, even when there are no matches. Click it or press **Enter** with no result selected to open the editor. A hostname or IP address is suggested as the host; other search text is suggested as the name.
 
 - **Create:** right-click in the session list (empty area, a folder or a session) → "New folder…". New folders are empty at first and also remain when empty.
 - **Move:** drag a session onto a folder (the folder is highlighted in blue). Dropping onto a session inside a folder works too. Dropping onto "Sessions (no folder)" or the empty area takes the session out of the folder. Alternatively right-click the session → "Move to folder…".

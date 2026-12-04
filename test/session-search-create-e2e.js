@@ -82,7 +82,36 @@ app.on('browser-window-created', (_event, win) => {
       const existing = `[...document.querySelectorAll('#session-tree .s-name')].find(el => el.textContent === 'Core router').closest('.sess')`;
       await js(`${existing}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
       await wait(`S.tabs.length === ${initialTabs + 1}`);
-      console.log('PASS session search: matches and no results, click and Enter, prefill, save, no auto-connect, existing sessions still open');
+
+      await js(`S.sessions.push({ id: 'second', name: 'Core switch', host: 'switch.example', type: 'ssh', folder: 'Lab' }); 0`);
+      const activeResult = () => js(`document.querySelector('#session-tree [aria-selected=true]')?.dataset.sessionId ?? null`);
+      await search('Core');
+      assert.equal(await activeResult(), null);
+      await key('ArrowDown');
+      assert.equal(await activeResult(), 'existing');
+      await key('ArrowDown');
+      assert.equal(await activeResult(), 'second');
+      assert.equal(await js(`$('#side-filter').getAttribute('aria-activedescendant') === $('.sess.search-active').id && document.activeElement === $('#side-filter')`), true);
+      await key('ArrowDown');
+      assert.equal(await activeResult(), 'existing', 'wraps in display order');
+      await key('ArrowUp');
+      assert.equal(await activeResult(), 'second');
+      await key('Enter', { repeat: true });
+      assert.equal(await countTabs(), initialTabs + 1);
+      await key('Enter');
+      await wait(`S.tabs.length === ${initialTabs + 2} && activePane().cfg.id === 'second'`);
+      assert.equal(await js(`!!$('.modal')`), false);
+      await search('Core.Example');
+      assert.equal(await activeResult(), null, 'changing the query resets keyboard selection');
+      await key('ArrowUp');
+      assert.equal(await activeResult(), 'existing');
+      await key('Escape');
+      assert.equal(await activeResult(), null);
+      assert.equal(await js(`$('#side-filter').value`), 'Core.Example');
+      await key('Enter');
+      assert.equal(await readField('host'), 'Core.Example');
+      await key('Escape', {}, '.modal [name="host"]');
+      console.log('PASS session search: arrow navigation, selected result opens in a new tab, fallback creation, no results and double-click');
       app.exit(0);
     } catch (e) { console.error(e); app.exit(1); }
   });

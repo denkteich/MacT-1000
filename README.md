@@ -573,7 +573,9 @@ Unter Windows bleibt Strg+Buchstabe für die Shell frei (Strg+C, Strg+D, Strg+R 
 | Gesamte Konfiguration exportieren | ⇧⌘E | – (Menü Datei) |
 | Schriftgröße größer / kleiner / Standard | ⌘+ / ⌘- / ⌘0 | Strg++ / Strg+- / Strg+0 |
 | Dialog bestätigen | ⌘↩ | Strg+Enter |
-| Neue Session aus einer laufenden Session-Suche erstellen | Enter im Suchfeld | Enter im Suchfeld |
+| Treffer in der Session-Suche auswählen | ↑ / ↓ im Suchfeld | ↑ / ↓ im Suchfeld |
+| Ausgewählten Treffer in neuem Tab öffnen | Enter im Suchfeld | Enter im Suchfeld |
+| Neue Session aus einer laufenden Session-Suche erstellen | Enter ohne ausgewählten Treffer | Enter ohne ausgewählten Treffer |
 | Wort zurück / vor | ⌥← / ⌥→ | Strg+← / Strg+→ (je nach Shell) |
 | Zeilenanfang / -ende | fn← / fn→ oder Ctrl+A / Ctrl+E | Pos1 / Ende oder Strg+A / Strg+E |
 | Vollbild / Entwicklerwerkzeuge | ⌃⌘F / ⌥⌘I | F11 / F12 |
@@ -582,7 +584,7 @@ Beendete Sessions lassen sich mit ⌘R bzw. Strg+Umschalt+R neu verbinden (Enter
 
 ### Ordner in der Session-Liste
 
-Unter den Suchergebnissen steht **Neue Session erstellen…**, auch wenn nichts gefunden wurde. Ein Klick oder **Enter** im Suchfeld öffnet den Dialog. Ein Hostname oder eine IP-Adresse wird als Host vorgeschlagen, anderer Suchtext als Name. Vorhandene Sessions lassen sich weiterhin per Doppelklick öffnen.
+Mit **↑** und **↓** im Suchfeld wählst du einen Treffer aus. **Enter** öffnet ihn in einem neuen Tab, wie ein Doppelklick. **Esc** hebt die Auswahl auf, ohne den Suchtext zu löschen. Unter den Ergebnissen steht **Neue Session erstellen…**, auch wenn nichts gefunden wurde. Ein Klick darauf oder **Enter** ohne ausgewählten Treffer öffnet den Editor. Ein Hostname oder eine IP-Adresse wird als Host vorgeschlagen, anderer Suchtext als Name.
 
 - **Anlegen:** Rechtsklick in die Session-Liste (freie Fläche, auf einen Ordner oder eine Session) → „Neuer Ordner…“. Neue Ordner sind zunächst leer und bleiben auch leer bestehen.
 - **Verschieben:** Session mit der Maus auf einen Ordner ziehen (der Ordner wird blau markiert). Auf eine Session in einem Ordner ziehen geht auch. Auf „Sessions (ohne Ordner)“ oder auf die freie Fläche ziehen nimmt die Session aus dem Ordner. Alternativ Rechtsklick auf die Session → „In Ordner verschieben…“.
