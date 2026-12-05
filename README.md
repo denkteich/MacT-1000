@@ -23,8 +23,8 @@ Die Oberfläche gibt es auf **Deutsch** und **Englisch** – Menüs, Dialoge, Hi
 ## Installation unter macOS
 
 1. Passende ZIP-Datei entpacken:
-   - `MacT-1000-1.8.7-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.8.7-x64-mac.zip` – Intel-Macs
+   - `MacT-1000-1.9.6-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.6-x64-mac.zip` – Intel-Macs
 2. `MacT-1000.app` nach `/Programme` ziehen.
 3. Die App ist ad-hoc signiert, aber nicht von Apple notarisiert. Beim ersten Start daher einmalig im Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64 Bit). Zwei Varianten:
 
 | | Installierbar (Setup) | Portable |
 |---|---|---|
-| Datei | `MacT-1000-1.8.7-setup.exe` | `MacT-1000-1.8.7-portable.exe` |
+| Datei | `MacT-1000-1.9.6-setup.exe` | `MacT-1000-1.9.6-portable.exe` |
 | Installation | Assistent (Deutsch/Englisch); Standardordner `%LOCALAPPDATA%\Programs\MacT-1000`, Ordner wählbar; Startmenü- und Desktop-Verknüpfung | keine – EXE an einen beliebigen Ort kopieren (z. B. `C:\Tools`, USB-Stick) und starten |
 | Administratorrechte | nicht nötig (Installation nur für das eigene Benutzerkonto) | nicht nötig |
 | `mact1000://`-Links | werden bei der Installation eingerichtet (frühere `wint1000://`-Links ebenfalls) | im Fenster „Aufruf von außen“ → „Links für diese EXE einrichten“ |
@@ -457,6 +457,8 @@ Ein freigegebenes Pane hat einen türkisfarbenen Rahmen und in der Kopfzeile die
 **Verbinden (Zuschauer):** Quick Connect `share 192.168.1.20` (anderer Port: `share 192.168.1.20:7100`, auch `freigabe host`) oder eine gespeicherte Session vom Typ **„Freigabe“** (Rechner, Port, Passwort, optional Name der Freigabe und eigener Anzeigename). Beim ersten Verbinden fragt MacT-1000, ob der angezeigte Fingerprint stimmt – mit dem Fingerprint im Freigabe-Dialog des anderen Rechners vergleichen. Danach wird er gemerkt; ändert er sich später, wird die Verbindung abgelehnt (Eintrag unter Einstellungen → „Freigaben“ → „Bekannte Freigaben“ entfernen, wenn MacT-1000 dort neu installiert wurde). Laufen auf dem Rechner mehrere Freigaben mit demselben Passwort, erscheint eine Auswahl.
 
 Der Zuschauer bekommt zuerst den aktuellen Bildschirminhalt samt Verlauf (bis 2000 Zeilen), dann alles live. Die **Größe bestimmt das freigegebene Pane**; ist das eigene Pane kleiner, erscheinen Rollbalken. Eingaben ohne Schreibrecht werden nicht gesendet, ein Hinweis bietet **„Schreibrecht anfordern“** an (auch Klick auf „Nur lesen“ in der Kopfzeile oder Pane-Menü). Beim Freigebenden erscheint dann im Pane „… möchte in dieser Session schreiben“ mit **Erlauben / Ablehnen** (ohne Antwort nach 60 Sekunden abgelehnt). Bei „Lesen und Schreiben ohne Rückfrage“ gilt das Schreibrecht sofort. Mit Schreibrecht wird die Anzeige orange; ein Klick darauf gibt es wieder ab.
+
+**Auswahlliste:** Freigaben, mit denen dieser MacT-1000-Client bereits verbunden ist, stehen am Ende der Liste und tragen den Hinweis **„bereits verbunden“**. Noch nicht verbundene Freigaben stehen zuerst.
 
 **Sicherheit:**
 

@@ -1,6 +1,7 @@
 'use strict';
 /* English UI texts – generated from the German originals (key = German text, {} = placeholder) */
 var I18N_EN = {"Neues Pane":"New pane",
+"bereits verbunden":"already connected",
 "Dieses Pane in Multi-Input einbeziehen":"Include this pane in Multi-Input",
 "Pane-Protokoll starten…":"Start pane logging…",
 "Pane-Protokoll stoppen: {}":"Stop pane logging: {}",

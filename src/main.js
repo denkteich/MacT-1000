@@ -650,7 +650,18 @@ const askRenderer = (q) => new Promise((resolve) => {
   askWaiters.set(reqId, resolve);
   win.webContents.send('fx:ask', { reqId, ...q });
 });
-sessions.shareEnv = { ask: askRenderer, get defaultName() { return shareDefaultName(); } };
+sessions.shareEnv = {
+  ask: askRenderer,
+  get defaultName() { return shareDefaultName(); },
+  connectedShareIds(fingerprint) {
+    const ids = new Set();
+    if (!fingerprint) return ids;
+    for (const s of sessions.map.values()) {
+      if (s instanceof shareMod.ShareClientSession && !s.closed && s.hostFingerprint === fingerprint && s.connectedShareId) ids.add(s.connectedShareId);
+    }
+    return ids;
+  }
+};
 const fx = new FxBackend(
   askRenderer,
   (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); }

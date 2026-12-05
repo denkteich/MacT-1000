@@ -353,7 +353,9 @@ function shareAsk(q) {
   }
   if (q.kind === 'choose') {
     let val = null;
-    const s = sel('pick', (q.options[0] || {}).value, q.options.map(o => [o.value, o.label]));
+    const s = sel('pick', (q.options[0] || {}).value, q.options.map(o => [
+      o.value, o.alreadyConnected ? `${o.label} (${tx('bereits verbunden')})` : o.label
+    ]));
     openModal({ title: tx(`Freigabe wählen – ${q.host}`), width: 420,
       body: h('div', { class: 'settings-form' }, h('p', { class: 'hint' }, q.text), field('Freigabe', s)),
       buttons: [{ label: 'Abbrechen', click: () => {} }, { label: 'Öffnen', cls: 'primary', click: () => { val = s.value; } }],

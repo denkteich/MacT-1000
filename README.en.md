@@ -23,8 +23,8 @@ The user interface is available in **English** and **German** – menus, dialogs
 ## Installation on macOS
 
 1. Unzip the matching ZIP file:
-   - `MacT-1000-1.8.7-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.8.7-x64-mac.zip` – Intel Macs
+   - `MacT-1000-1.9.6-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.6-x64-mac.zip` – Intel Macs
 2. Drag `MacT-1000.app` to `/Applications`.
 3. The app is ad-hoc signed but not notarized by Apple. Before the first start, run once in Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64-bit). Two variants:
 
 | | Installable (setup) | Portable |
 |---|---|---|
-| File | `MacT-1000-1.8.7-setup.exe` | `MacT-1000-1.8.7-portable.exe` |
+| File | `MacT-1000-1.9.6-setup.exe` | `MacT-1000-1.9.6-portable.exe` |
 | Installation | Wizard (English/German); default folder `%LOCALAPPDATA%\Programs\MacT-1000`, folder selectable; Start menu and desktop shortcut | none – copy the EXE anywhere (e.g. `C:\Tools`, USB stick) and start it |
 | Administrator rights | not required (installs for the current user only) | not required |
 | `mact1000://` links | registered during installation (former `wint1000://` links as well) | in the "External calls" window → "Set up links for this EXE" |
@@ -457,6 +457,8 @@ A shared pane has a turquoise frame and shows **"Shared · n"** in its header (n
 **Connecting (viewer):** Quick Connect `share 192.168.1.20` (other port: `share 192.168.1.20:7100`) or a saved session of type **"Share"** (computer, port, password, optionally share name and your own display name). On the first connection MacT-1000 asks whether the fingerprint shown is correct – compare it with the fingerprint in the share dialog on the other computer. It is remembered afterwards; if it changes later, the connection is refused (remove the entry under Settings → "Sharing" → "Known shares" if MacT-1000 was reinstalled there). If several shares with the same password run on that computer, you can choose one.
 
 The viewer first receives the current screen including scrollback (up to 2000 lines), then everything live. **The shared pane determines the size**; if your own pane is smaller, scroll bars appear. Input without write access is not sent; a hint offers **"Request write access"** (also by clicking "Read only" in the header or via the pane menu). The person sharing then sees "… wants to write in this session" with **Allow / Deny** in the pane (denied automatically after 60 seconds). With "Read and write without asking", write access applies immediately. With write access the indicator turns orange; clicking it gives write access back.
+
+**Share picker:** Shares already open in this MacT-1000 client appear at the bottom of the list and are labeled **“already connected”**. Shares that are not already open are listed first.
 
 **Security:**
 

@@ -391,7 +391,7 @@ function writeKnown(file, map) { try { fs.mkdirSync(path.dirname(file), { recurs
 class ShareClientSession {
   /**
    * cfg: { host, port, password, shareName, viewerName }
-   * env: { ask(q) → Promise, knownFile?, defaultName }
+   * env: { ask(q) → Promise, knownFile?, defaultName, connectedShareIds?(fingerprint) }
    */
   constructor(cfg, opts, emit, env) {
     this.cfg = cfg; this.emit = emit; this.env = env || {};
@@ -420,6 +420,7 @@ class ShareClientSession {
     let hostRejected = null;
     const verify = (key, cb) => {
       const fp = fingerprintOf(key);
+      this.hostFingerprint = fp;
       const known = readKnown(kf);
       const was = known[this.hostKey];
       if (was === fp) return cb(true);
@@ -462,7 +463,13 @@ class ShareClientSession {
       const want = String(this.cfg.shareName || '').toLowerCase();
       pick = want && shares.find(s => s.name.toLowerCase() === want);
       if (!pick) {
-        const id = await ask({ kind: 'choose', mode: 'share', host: this.hostKey, text: T('Auf diesem Rechner gibt es mehrere Freigaben mit diesem Passwort. Welche öffnen?'), options: shares.map(s => ({ value: s.id, label: s.name })) });
+        const connected = this.env.connectedShareIds?.(this.hostFingerprint) || new Set();
+        const available = [], active = [];
+        for (const share of shares) {
+          const alreadyConnected = connected.has(share.id);
+          (alreadyConnected ? active : available).push({ value: share.id, label: share.name, alreadyConnected });
+        }
+        const id = await ask({ kind: 'choose', mode: 'share', host: this.hostKey, text: T('Auf diesem Rechner gibt es mehrere Freigaben mit diesem Passwort. Welche öffnen?'), options: [...available, ...active] });
         pick = shares.find(s => s.id === id);
         if (!pick) throw new Error(T('Abgebrochen'));
       }
@@ -490,15 +497,16 @@ class ShareClientSession {
         while ((i = buf.indexOf('\n')) >= 0) {
           const line = buf.slice(0, i); buf = buf.slice(i + 1);
           let m; try { m = JSON.parse(line); } catch (_) { continue; }
-          this.onMsg(m, hostName);
+          this.onMsg(m, hostName, pick.id);
         }
       });
       ch.on('close', () => { if (!this.closed) { this.closed = true; try { this.client.end(); } catch (_) {} this.emit('exit', { message: this._endMsg || T('Verbindung zur Freigabe getrennt') }); } });
     });
   }
-  onMsg(m, hostName) {
+  onMsg(m, hostName, shareId) {
     switch (m.t) {
       case 'hello':
+        this.connectedShareId = shareId;
         this.mode = m.mode; this.canWrite = !!m.write;
         this.info = { name: m.name, type: m.type, host: m.host || hostName, address: this.hostKey };
         this.status({ ...this.info, mode: this.mode, write: this.canWrite, cols: m.cols, rows: m.rows });
