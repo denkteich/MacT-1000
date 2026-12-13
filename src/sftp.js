@@ -1,4 +1,5 @@
 'use strict';
+const { REGULAR_FILE_ONLY, chmodArgs, chownArgs } = require('./fx-permissions');
 /**
  * Datei-Browser-Backend über SFTP (Bibliothek ssh2, reines JavaScript).
  *
@@ -96,8 +97,11 @@ function lsDate(mtime) {
 }
 function permStr(mode) {
   const t = (mode & 0o170000) === 0o040000 ? 'd' : (mode & 0o170000) === 0o120000 ? 'l' : (mode & 0o170000) === 0o100000 ? '-' : '?';
-  const r = 'rwxrwxrwx'.split('').map((c, i) => (mode & (1 << (8 - i)) ? c : '-')).join('');
-  return t + r;
+  const r = 'rwxrwxrwx'.split('').map((c, i) => (mode & (1 << (8 - i)) ? c : '-'));
+  if (mode & 0o4000) r[2] = r[2] === 'x' ? 's' : 'S';
+  if (mode & 0o2000) r[5] = r[5] === 'x' ? 's' : 'S';
+  if (mode & 0o1000) r[8] = r[8] === 'x' ? 't' : 'T';
+  return t + r.join('');
 }
 const isDir = (mode) => (mode & 0o170000) === 0o040000;
 const isLink = (mode) => (mode & 0o170000) === 0o120000;
@@ -442,11 +446,33 @@ class SftpTransfer {
   }
 
   async op(cfg, name, args) {
+    if (name === 'chmod') args = chmodArgs(args);
+    if (name === 'chown') args = chownArgs(args, { numericOnly: true });
     const sftp = await this._sftp(cfg);
     switch (name) {
       case 'mkdir': await this._mkdirp(sftp, args[0]); return true;
       case 'rename': await P(cb => sftp.rename(args[0], args[1], cb)).catch(e => { throw sftpErr(e, args[0]); }); return true;
       case 'delete': for (const p of args) await this._rmrf(sftp, p); return true;
+      case 'chmod': {
+        const [file, mode] = args;
+        const info = await P(cb => sftp.lstat(file, cb)).catch(e => { throw sftpErr(e, file); });
+        if (!isFile(info.mode)) throw new Error(REGULAR_FILE_ONLY);
+        await P(cb => sftp.chmod(file, parseInt(mode, 8), cb)).catch(e => { throw sftpErr(e, file); });
+        return true;
+      }
+      case 'chown': {
+        const [file, owner, group] = args;
+        const info = await P(cb => sftp.lstat(file, cb)).catch(e => { throw sftpErr(e, file); });
+        if (!isFile(info.mode)) throw new Error(REGULAR_FILE_ONLY);
+        // SFTP v3 überträgt UID und GID gemeinsam.
+        const uid = owner === '' ? info.uid : Number(owner);
+        const gid = group === '' ? info.gid : Number(group);
+        if (![uid, gid].every(id => Number.isInteger(id) && id >= 0 && id < 0xffffffff)) {
+          throw new Error('Das SSH-Ziel hat UID oder GID nicht bereitgestellt.');
+        }
+        await P(cb => sftp.chown(file, uid, gid, cb)).catch(e => { throw sftpErr(e, file); });
+        return true;
+      }
       case 'touch': {
         const h = await P(cb => sftp.open(args[0], 'a', cb)).catch(e => { throw sftpErr(e, args[0]); });
         await P(cb => sftp.close(h, cb)); return true;

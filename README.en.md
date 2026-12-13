@@ -23,8 +23,8 @@ The user interface is available in **English** and **German** – menus, dialogs
 ## Installation on macOS
 
 1. Unzip the matching ZIP file:
-   - `MacT-1000-1.9.6-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.6-x64-mac.zip` – Intel Macs
+   - `MacT-1000-1.9.7-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.7-x64-mac.zip` – Intel Macs
 2. Drag `MacT-1000.app` to `/Applications`.
 3. The app is ad-hoc signed but not notarized by Apple. Before the first start, run once in Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64-bit). Two variants:
 
 | | Installable (setup) | Portable |
 |---|---|---|
-| File | `MacT-1000-1.9.6-setup.exe` | `MacT-1000-1.9.6-portable.exe` |
+| File | `MacT-1000-1.9.7-setup.exe` | `MacT-1000-1.9.7-portable.exe` |
 | Installation | Wizard (English/German); default folder `%LOCALAPPDATA%\Programs\MacT-1000`, folder selectable; Start menu and desktop shortcut | none – copy the EXE anywhere (e.g. `C:\Tools`, USB stick) and start it |
 | Administrator rights | not required (installs for the current user only) | not required |
 | `mact1000://` links | registered during installation (former `wint1000://` links as well) | in the "External calls" window → "Set up links for this EXE" |
@@ -420,6 +420,8 @@ In an SSH pane click **⇅** in the pane bar (or ⇧⌘F / Ctrl+Shift+D, or pane
 - **Drag out:** drag entries (also several selected ones, also folders) from the list into Finder/Explorer, onto the desktop or into another app. MacT-1000 first downloads them into a temporary folder; for small files dragging starts immediately as long as the mouse button stays pressed. If it is released earlier (large files), the entry appears under "Transfers" with "done – drag to the destination" and can be dragged from there. Dragging the same unchanged selection again uses the copy already downloaded.
 - **Download:** select (⌘-click / ⇧-click, Windows: Ctrl+click / Shift+click for several) and "↓ Down" → download folder (default `~/Downloads`, changeable in Settings or under ⋯). Right-click → "Download to…" asks for the destination folder. Double-clicking a file downloads a temporary copy and opens it with the default app.
 - **More actions (right-click):** rename, delete (recursive, with confirmation), copy path, change to this directory in the terminal (cd). Under ⋯: show hidden files.
+- **File permissions (chmod):** Right-click a single file → **“Change permissions (chmod)…”**. The current octal mode is prefilled (e.g. `0644`); select **Apply** to set the new mode on the SSH host. Directories and symbolic links are not changed.
+- **Owner and group (chown/chgrp):** Right-click a single file → **“Change owner and group…”**. Enter a name valid on the SSH host or a numeric UID/GID; SFTP-only connections require numeric IDs. Leave either field blank to keep its current value. The SSH user must have the necessary permissions on the host; MacT-1000 does not use `sudo`. Directories and symbolic links are not changed.
 - **Transfers** appear at the bottom with progress, speed and remaining time; running ones can be canceled with ×. Before overwriting existing files you are asked.
 
 **Login (macOS):** terminal and file browser share one SSH connection (OpenSSH `ControlMaster`, sockets in `~/.mact1000/cm/`). If the terminal session is logged in, there is no second password/2FA prompt. If no session is open, MacT-1000 asks once in its own dialog for password or host key and keeps that connection open for up to 10 minutes without use; it is closed when MacT-1000 quits. Keys from the Keychain and ssh-agent are used as usual.

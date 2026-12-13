@@ -1,4 +1,5 @@
 'use strict';
+const { CHMOD_SCRIPT, CHOWN_SCRIPT, chmodArgs, chownArgs } = require('./fx-permissions');
 /**
  * Datei-Browser für SSH-Sessions unter Windows – per SCP (statt SFTP).
  *
@@ -108,9 +109,13 @@ class ScpTransfer extends SftpTransfer {
       mkdir: 'mkdir -p -- "$1"',
       rename: 'mv -- "$1" "$2"',
       delete: 'rm -rf -- "$@"',
-      touch: 'touch -- "$1"'
+      touch: 'touch -- "$1"',
+      chmod: CHMOD_SCRIPT,
+      chown: CHOWN_SCRIPT
     };
     if (!scripts[name]) throw new Error('Unbekannte Aktion');
+    if (name === 'chmod') args = chmodArgs(args);
+    if (name === 'chown') args = chownArgs(args);
     const r = await this.exec(cfg, scripts[name], args);
     if (r.code !== 0 && !r.stdout && /SFTP und SCP|not allowed|nicht erlaubt|shell/i.test(r.stderr)) return super.op(cfg, name, args);
     if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `Fehler (Code ${r.code})`);

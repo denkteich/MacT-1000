@@ -334,6 +334,81 @@ async function fxRename(e) {
   if (!name || name === e.name) return;
   try { await api.fx.op(fxSshConfig(FX.pane), 'rename', [rjoin(FX.cwd, e.name), rjoin(FX.cwd, name)]); fxList(FX.cwd); } catch (err) { toast(errMsg(err), 5000); }
 }
+function fxOctalMode(perms) {
+  const m = /^-[r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-]$/.exec(perms);
+  if (!m) return '';
+  const r = m[0].slice(1);
+  const digits = [0, 3, 6].map(i =>
+    (r[i] === 'r' ? 4 : 0) + (r[i + 1] === 'w' ? 2 : 0) + (/[xst]/.test(r[i + 2]) ? 1 : 0));
+  const special = (/[sS]/.test(r[2]) ? 4 : 0) + (/[sS]/.test(r[5]) ? 2 : 0) + (/[tT]/.test(r[8]) ? 1 : 0);
+  return [special, ...digits].join('');
+}
+async function fxChmod(entry, pane, cwd, sessionId, paneCfg) {
+  const stillConnected = () => isSsh(pane) && pane.sessionId === sessionId && pane.cfg === paneCfg;
+  if (!stillConnected() || !cwd || entry.type !== 'file') return;
+  const cfg = fxSshConfig(pane);
+  const file = rjoin(cwd, entry.name);
+  const input = inp('chmod-mode', fxOctalMode(entry.perms), { inputmode: 'numeric', autofocus: true });
+  const hint = h('p', { class: 'hint', role: 'alert' });
+  const mode = await new Promise(resolve => {
+    openModal({ title: 'Berechtigungen ändern (chmod)…', width: 440,
+      body: h('div', null, h('p', { class: 'confirm-text' }, file),
+        field('Oktalmodus (z. B. 0644 oder 0755)', input), hint),
+      buttons: [
+        { label: 'Abbrechen', click: () => {} },
+        { label: 'Anwenden', cls: 'primary', click: () => {
+          const value = input.value.trim();
+          if (/^[0-7]{3,4}$/.test(value)) return value;
+          hint.textContent = tx('Bitte drei oder vier Oktalziffern (0–7) eingeben, z. B. 644 oder 0755.');
+          input.focus();
+          return false;
+        } }
+      ],
+      onClose: resolve });
+  });
+  if (!mode) return;
+  if (!stillConnected()) { toast('SSH-Session wurde inzwischen gewechselt oder geschlossen.'); return; }
+  try {
+    await api.fx.op(cfg, 'chmod', [file, mode]);
+    toast('Dateiberechtigungen geändert');
+    if (stillConnected() && FX.pane === pane && FX.cwd === cwd) fxList(cwd);
+  } catch (e) { toast(errMsg(e), 5000); }
+}
+async function fxChown(entry, pane, cwd, sessionId, paneCfg) {
+  const stillConnected = () => isSsh(pane) && pane.sessionId === sessionId && pane.cfg === paneCfg;
+  if (!stillConnected() || !cwd || entry.type !== 'file') return;
+  const cfg = fxSshConfig(pane);
+  const file = rjoin(cwd, entry.name);
+  const ownerInput = inp('chown-owner', '', { placeholder: entry.owner, autofocus: true, 'data-nt': '1' });
+  const groupInput = inp('chown-group', '', { placeholder: entry.group, 'data-nt': '1' });
+  const hint = h('p', { class: 'hint', role: 'alert' });
+  const fields = await new Promise(resolve => {
+    openModal({ title: 'Eigentümer und Gruppe ändern…', width: 460,
+      body: h('div', null, h('p', { class: 'confirm-text', 'data-nt': '1' }, file),
+        field('Neuer Eigentümer (Name oder UID)', ownerInput),
+        field('Neue Gruppe (Name oder GID)', groupInput),
+        h('p', { class: 'hint' }, 'Leere Felder bleiben unverändert. Bei reinem SFTP sind nur numerische IDs möglich.'), hint),
+      buttons: [
+        { label: 'Abbrechen', click: () => {} },
+        { label: 'Anwenden', cls: 'primary', click: () => {
+          const owner = ownerInput.value.trim(), group = groupInput.value.trim();
+          const valid = s => !s || (/^[0-9]+$/.test(s) && Number(s) < 0xffffffff) || /^[A-Za-z_][A-Za-z0-9_.-]*\$?$/.test(s);
+          if ((owner || group) && valid(owner) && valid(group)) return [owner, group];
+          hint.textContent = tx('Bitte einen gültigen Namen oder eine numerische ID für Eigentümer oder Gruppe eingeben.');
+          (!valid(owner) || (!owner && !group) ? ownerInput : groupInput).focus();
+          return false;
+        } }
+      ],
+      onClose: resolve });
+  });
+  if (!fields) return;
+  if (!stillConnected()) { toast('SSH-Session wurde inzwischen gewechselt oder geschlossen.'); return; }
+  try {
+    await api.fx.op(cfg, 'chown', [file, ...fields]);
+    toast('Eigentümer oder Gruppe geändert');
+    if (stillConnected() && FX.pane === pane && FX.cwd === cwd) fxList(cwd);
+  } catch (e) { toast(errMsg(e), 5000); }
+}
 async function fxDelete(list) {
   if (!list.length) return;
   const txt = list.length === 1 ? `„${list[0].name}“${list[0].type === 'dir' ? ' (inkl. Inhalt)' : ''}` : `${list.length} Einträge`;
@@ -420,6 +495,8 @@ function renderFiles() {
       ev.preventDefault();
       if (!FX.sel.has(e.name)) { FX.sel.clear(); FX.sel.add(e.name); FX.anchor = idx; renderFiles(); }
       const sel = selectedEntries();
+      const { pane, cwd } = FX;
+      const { sessionId, cfg: paneCfg } = pane;
       showContextMenu(ev.clientX, ev.clientY, [
         e.type === 'dir' ? { label: 'Öffnen', click: () => fxList(rjoin(FX.cwd, e.name)) } : { label: 'Öffnen (lokale Kopie)', click: () => fxDownload([e], { open: true }) },
         { label: sel.length > 1 ? `${sel.length} Einträge herunterladen` : 'Herunterladen', click: () => fxDownload(sel) },
@@ -427,6 +504,8 @@ function renderFiles() {
         e.type === 'dir' ? { label: 'Hierhin hochladen…', click: async () => fxUpload(await api.fx.pickUpload(), rjoin(FX.cwd, e.name)) } : null,
         { sep: true },
         { label: 'Umbenennen…', click: () => fxRename(e), disabled: sel.length > 1 },
+        e.type === 'file' ? { label: 'Berechtigungen ändern (chmod)…', click: () => fxChmod(e, pane, cwd, sessionId, paneCfg), disabled: sel.length > 1 } : null,
+        e.type === 'file' ? { label: 'Eigentümer und Gruppe ändern…', click: () => fxChown(e, pane, cwd, sessionId, paneCfg), disabled: sel.length > 1 } : null,
         { label: 'Löschen…', click: () => fxDelete(sel) },
         { sep: true },
         { label: 'Pfad kopieren', click: () => { api.writeClipboard(sel.map(x => rjoin(FX.cwd, x.name)).join('\n')); toast('Pfad kopiert'); } },
