@@ -23,8 +23,8 @@ Die Oberfläche gibt es auf **Deutsch** und **Englisch** – Menüs, Dialoge, Hi
 ## Installation unter macOS
 
 1. Passende ZIP-Datei entpacken:
-   - `MacT-1000-1.9.7-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.7-x64-mac.zip` – Intel-Macs
+   - `MacT-1000-1.9.8-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.8-x64-mac.zip` – Intel-Macs
 2. `MacT-1000.app` nach `/Programme` ziehen.
 3. Die App ist ad-hoc signiert, aber nicht von Apple notarisiert. Beim ersten Start daher einmalig im Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64 Bit). Zwei Varianten:
 
 | | Installierbar (Setup) | Portable |
 |---|---|---|
-| Datei | `MacT-1000-1.9.7-setup.exe` | `MacT-1000-1.9.7-portable.exe` |
+| Datei | `MacT-1000-1.9.8-setup.exe` | `MacT-1000-1.9.8-portable.exe` |
 | Installation | Assistent (Deutsch/Englisch); Standardordner `%LOCALAPPDATA%\Programs\MacT-1000`, Ordner wählbar; Startmenü- und Desktop-Verknüpfung | keine – EXE an einen beliebigen Ort kopieren (z. B. `C:\Tools`, USB-Stick) und starten |
 | Administratorrechte | nicht nötig (Installation nur für das eigene Benutzerkonto) | nicht nötig |
 | `mact1000://`-Links | werden bei der Installation eingerichtet (frühere `wint1000://`-Links ebenfalls) | im Fenster „Aufruf von außen“ → „Links für diese EXE einrichten“ |
@@ -420,7 +420,7 @@ In einem SSH-Pane auf **⇅** in der Pane-Leiste klicken (oder ⇧⌘F, oder Pan
 - **Herausziehen (ab 1.5.23):** Einträge (auch mehrere markierte, auch Ordner) aus der Liste in den Finder, auf den Schreibtisch oder in eine andere App ziehen. MacT-1000 lädt sie dafür erst in einen temporären Ordner; bei kleinen Dateien beginnt das Ziehen sofort, solange die Maustaste gedrückt bleibt. Wird sie vorher losgelassen (große Dateien), erscheint der Eintrag unter „Übertragungen“ mit „fertig – an das Ziel ziehen“ und lässt sich von dort ans Ziel ziehen. Erneutes Ziehen derselben, unveränderten Auswahl nutzt die bereits geladene Kopie.
 - **Herunterladen:** markieren (⌘-Klick / ⇧-Klick für mehrere) und „↓ Runter“ → Download-Ordner (Standard `~/Downloads`, änderbar in den Einstellungen oder unter ⋯). Rechtsklick → „Herunterladen nach…“ fragt den Zielordner ab. Doppelklick auf eine Datei lädt eine temporäre Kopie und öffnet sie mit der Standard-App.
 - **Weitere Aktionen (Rechtsklick):** Umbenennen, Löschen (rekursiv, mit Rückfrage), Pfad kopieren, Im Terminal hierhin wechseln (cd). Unter ⋯: versteckte Dateien anzeigen.
-- **Dateiberechtigungen (chmod):** Rechtsklick auf eine einzelne Datei → **„Berechtigungen ändern (chmod)…“**. Der aktuelle Oktalmodus ist vorausgefüllt (z. B. `0644`); mit **Anwenden** wird der neue Modus direkt auf dem SSH-Ziel gesetzt. Ordner und symbolische Links werden nicht geändert.
+- **Dateiberechtigungen (chmod):** Rechtsklick auf eine einzelne Datei → **„Berechtigungen ändern (chmod)…“**. Setze Lesen, Schreiben und Ausführen für Eigentümer, Gruppe und andere per Checkbox oder gib einen drei- bzw. vierstelligen Oktalwert ein (z. B. `644` oder `0755`). Beide Ansichten bleiben synchron; auch Setuid, Setgid und Sticky-Bit sind direkt auswählbar. Erst **Anwenden** setzt den Modus auf dem SSH-Ziel. Ordner und symbolische Links werden nicht geändert.
 - **Eigentümer und Gruppe (chown/chgrp):** Rechtsklick auf eine einzelne Datei → **„Eigentümer und Gruppe ändern…“**. Auf dem SSH-Ziel gültigen Namen oder numerische UID/GID eingeben; bei reinem SFTP nur numerische IDs verwenden. Ein leeres Feld behält seinen bisherigen Wert. Der SSH-Benutzer braucht die nötigen Rechte auf dem Ziel; MacT-1000 verwendet kein `sudo`. Ordner und symbolische Links werden nicht geändert.
 - **Übertragungen** erscheinen unten mit Fortschritt, Geschwindigkeit und Restzeit; laufende lassen sich mit × abbrechen. Vor dem Überschreiben vorhandener Dateien wird gefragt.
 

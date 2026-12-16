@@ -349,17 +349,57 @@ async function fxChmod(entry, pane, cwd, sessionId, paneCfg) {
   const cfg = fxSshConfig(pane);
   const file = rjoin(cwd, entry.name);
   const input = inp('chmod-mode', fxOctalMode(entry.perms), { inputmode: 'numeric', autofocus: true });
-  const hint = h('p', { class: 'hint', role: 'alert' });
+  const hint = h('p', { class: 'hint', id: 'chmod-mode-hint', role: 'alert' });
+  input.setAttribute('aria-describedby', hint.id);
+  const invalidMessage = 'Bitte drei oder vier Oktalziffern (0–7) eingeben, z. B. 644 oder 0755.';
+  const validMode = value => /^[0-7]{3,4}$/.test(value);
+  const rwx = [['read', 'Leserecht', 4], ['write', 'Schreibrecht', 2], ['execute', 'Ausführungsrecht', 1]];
+  const groups = [
+    ['owner', 'Eigentümer', rwx],
+    ['group', 'Gruppe', rwx],
+    ['other', 'Andere', rwx],
+    ['special', 'Sonderbits', [['setuid', 'Setuid', 0o4000], ['setgid', 'Setgid', 0o2000], ['sticky', 'Sticky-Bit', 0o1000]]]
+  ];
+  const boxes = [];
+  function setHint(invalid) {
+    input.setAttribute('aria-invalid', String(invalid));
+    hint.textContent = invalid ? tx(invalidMessage) : '';
+  }
+  function syncFromOctal(showError = true) {
+    const value = input.value.trim();
+    const valid = validMode(value);
+    if (valid) {
+      const mask = parseInt(value, 8);
+      for (const { box, bit } of boxes) box.checked = (mask & bit) !== 0;
+    }
+    // Keep the last valid selection while a number is being entered.
+    setHint(!valid && showError);
+  }
+  function syncFromCheckboxes() {
+    const mask = boxes.reduce((sum, { box, bit }) => sum | (box.checked ? bit : 0), 0);
+    input.value = mask.toString(8).padStart(4, '0');
+    setHint(false);
+  }
+  const controls = groups.map(([key, title, rights], index) =>
+    h('fieldset', { class: 'fx-mode-group' }, h('legend', null, title),
+      rights.map(([name, label, value]) => {
+        const box = h('input', { type: 'checkbox', name: `chmod-${key}-${name}`, onchange: syncFromCheckboxes });
+        boxes.push({ box, bit: index === 3 ? value : value << ((2 - index) * 3) });
+        return h('label', { class: 'check' }, box, label);
+      })));
+  input.addEventListener('input', () => syncFromOctal());
+  syncFromOctal(false);
   const mode = await new Promise(resolve => {
-    openModal({ title: 'Berechtigungen ändern (chmod)…', width: 440,
-      body: h('div', null, h('p', { class: 'confirm-text' }, file),
+    openModal({ title: 'Berechtigungen ändern (chmod)…', width: 490,
+      body: h('div', null, h('p', { class: 'confirm-text', 'data-nt': '1' }, file),
+        h('div', { class: 'fx-mode-groups' }, controls),
         field('Oktalmodus (z. B. 0644 oder 0755)', input), hint),
       buttons: [
         { label: 'Abbrechen', click: () => {} },
         { label: 'Anwenden', cls: 'primary', click: () => {
           const value = input.value.trim();
-          if (/^[0-7]{3,4}$/.test(value)) return value;
-          hint.textContent = tx('Bitte drei oder vier Oktalziffern (0–7) eingeben, z. B. 644 oder 0755.');
+          if (validMode(value)) return value;
+          setHint(true);
           input.focus();
           return false;
         } }
