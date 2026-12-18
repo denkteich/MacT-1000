@@ -108,6 +108,23 @@ body[data-theme="light"] .badge { background: rgba(0,0,0,.04); border-color: rgb
 .tab:hover .t-close, .tab.active .t-close { opacity: .7; }
 .t-close:hover { background: var(--bg4); opacity: 1 !important; }
 .t-rename { height: 22px; padding: 1px 4px; width: 140px; }
+#side-toggle { flex: none; border: 0; border-right: 1px solid var(--line); background: none; width: 32px; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+#side-toggle:hover { color: var(--text); background: var(--bg2); }
+.ic-side { display: inline-block; width: 14px; height: 11px; border: 1.5px solid currentColor; border-radius: 2px; background: linear-gradient(currentColor, currentColor) 3px 0/1.5px 100% no-repeat; }
+body.sidebar-hidden .ic-side { background: none; }
+/* Obere Leiste ausgeblendet: nur ein kleiner Knopf oben links (macOS: rechts neben den Fensterknöpfen) */
+body.topbar-hidden #topbar { display: none; }
+#topbar-mini { position: fixed; top: 0; left: 0; z-index: 60; height: 34px; width: var(--mini-w); display: flex; align-items: center; justify-content: flex-end; padding-right: 4px; -webkit-app-region: drag; --mini-w: 102px; }
+body.win #topbar-mini { --mini-w: 30px; -webkit-app-region: no-drag; }
+#topbar-show { -webkit-app-region: no-drag; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: var(--bg3); color: var(--muted); display: flex; align-items: center; justify-content: center; }
+/* Icon „obere Leiste“: Rahmen mit dickem oberen Balken */
+.ic-top { display: inline-block; width: 13px; height: 11px; border: 1.5px solid currentColor; border-top-width: 4px; border-radius: 2px; }
+body.topbar-hidden .side-tab { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#topbar-show:hover { color: #fff; background: var(--accent); border-color: var(--accent); }
+body.topbar-hidden .side-tabs { padding-left: 102px; }
+body.win.topbar-hidden .side-tabs { padding-left: 30px; }
+body.topbar-hidden.sidebar-hidden #tabbar { padding-left: 102px; }
+body.win.topbar-hidden.sidebar-hidden #tabbar { padding-left: 30px; }
 #tab-add { border: 0; background: none; width: 34px; color: var(--muted); font-size: 16px; }
 #tab-add:hover { color: var(--text); background: var(--bg2); }
 

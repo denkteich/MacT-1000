@@ -15,7 +15,7 @@ const MAX_LOG = 200;
 function localAddresses() {
   const r = [];
   for (const [ifname, list] of Object.entries(os.networkInterfaces())) {
-    for (const a of list || []) if ((a.family === 'IPv4' || a.family === 4) && !a.internal) r.push({ ifname, address: a.address });
+    for (const a of list || []) if ((a.family === 'IPv4' || a.family === 4) && !a.internal) r.push({ ifname, address: a.address, netmask: a.netmask });
   }
   return r;
 }
@@ -143,6 +143,14 @@ class BaseServer extends EventEmitter {
     const info = { id: crypto.randomBytes(5).toString('hex'), kind: 'auth', peer, file: user ? `Anmeldung „${user}“` : 'Anmeldung', size: null, bytes: 0, state: 'error', error: 'Anmeldung fehlgeschlagen', started: Date.now(), ended: Date.now(), user };
     this.log.unshift(info); if (this.log.length > MAX_LOG) this.log.length = MAX_LOG;
     this.emit('transfer', { ...info });
+  }
+  // einzelnes Ereignis (Syslog-Meldung, NTP-Anfrage, DHCP-Vergabe) ohne Fortschritt ins Protokoll
+  event({ kind, peer, file, detail = '', error = '', user = '' }) {
+    const now = Date.now();
+    const info = { id: crypto.randomBytes(5).toString('hex'), kind, peer, file, detail, size: null, bytes: 0, state: error ? 'error' : 'done', error, started: now, ended: now, user };
+    this.log.unshift(info); if (this.log.length > MAX_LOG) this.log.length = MAX_LOG;
+    this.emit('transfer', { ...info });
+    return info;
   }
   clearLog() { this.log = this.log.filter(i => i.state === 'running'); }
   baseStatus() {

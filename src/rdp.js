@@ -32,11 +32,14 @@ function detectClients() {
   return res;
 }
 
-function rdpFileContent(cfg) {
+function rdpFileContent(cfg, { embedSize = null } = {}) {
   const port = Number(cfg.port) || 3389;
   const user = cfg.username ? (cfg.domain ? `${cfg.domain}\\${cfg.username}` : cfg.username) : '';
+  // eingebettet (Marvin Mode): immer im Fenster, Startgröße = Pane, Auflösung folgt der Pane-Größe
+  if (embedSize) cfg = { ...cfg, resolution: 'dynamic', multimon: false };
   const full = cfg.resolution === 'fullscreen';
-  const [w, h] = (cfg.resolution && cfg.resolution.includes('x') ? cfg.resolution : '1920x1080').split('x').map(Number);
+  let [w, h] = (cfg.resolution && cfg.resolution.includes('x') ? cfg.resolution : '1920x1080').split('x').map(Number);
+  if (embedSize && embedSize.w >= 200 && embedSize.h >= 150) { w = Math.round(embedSize.w); h = Math.round(embedSize.h); }
   const lines = [
     `full address:s:${cfg.host}${port !== 3389 ? ':' + port : ''}`,
     user ? `username:s:${user}` : null,
@@ -44,7 +47,8 @@ function rdpFileContent(cfg) {
     `desktopwidth:i:${w || 1920}`,
     `desktopheight:i:${h || 1080}`,
     `dynamic resolution:i:${cfg.resolution === 'dynamic' || !cfg.resolution ? 1 : 0}`,
-    `smart sizing:i:1`,
+    // eingebettet: kein Skalieren – mstsc soll die Remote-Auflösung an die Pane-Größe anpassen
+    `smart sizing:i:${embedSize ? 0 : 1}`,
     `use multimon:i:${cfg.multimon ? 1 : 0}`,
     `session bpp:i:32`,
     `redirectclipboard:i:${cfg.clipboard === false ? 0 : 1}`,
@@ -83,10 +87,15 @@ function freerdpArgs(cfg) {
  * und dient bei FreeRDP zur Passworteingabe.
  */
 class RdpSession {
-  constructor(cfg, opts, emit) {
+  constructor(cfg, opts, emit, env = {}) {
     this.emit = emit;
     this.cfg = cfg;
     this.inner = null;
+    this.child = null; // eingebettetes mstsc (Marvin Mode)
+    this.hwnd = null;
+    this.closed = false;
+    this.env = env;
+    const wantEmbed = (env.mode ? env.mode() : 'external') === 'internal';
     const clients = detectClients();
     let client = clients.find(c => c.id === (cfg.client || 'auto')) || null;
     if (!client && (cfg.client === 'auto' || !cfg.client)) client = clients[0] || null;
@@ -107,6 +116,15 @@ class RdpSession {
       return;
     }
 
+    if (wantEmbed && client.id !== 'mstsc') {
+      emit('data', T(process.platform === 'win32'
+        ? '\x1b[33mMarvin Mode (intern) ist nur mit mstsc möglich – die Sitzung öffnet sich in einem eigenen Fenster.\x1b[0m\r\n'
+        : '\x1b[33mMarvin Mode (intern) gibt es nur unter Windows – die Sitzung öffnet sich in einem eigenen Fenster.\x1b[0m\r\n'));
+    }
+    if (wantEmbed && client.id === 'mstsc' && env.parentHwnd) {
+      this.startEmbedded(client, opts, env);
+      return;
+    }
     if (client.id === 'microsoft' || client.id === 'mstsc') {
       const dir = path.join(require('electron').app.getPath('userData'), 'rdp');
       fs.mkdirSync(dir, { recursive: true });
@@ -141,9 +159,74 @@ class RdpSession {
       });
     }
   }
+  /** Marvin Mode: mstsc starten und sein Fenster in das Pane einbetten (nur Windows) */
+  startEmbedded(client, opts, env) {
+    const { emit, cfg } = this;
+    const embedMod = require('./rdp-embed');
+    const dir = path.join(require('electron').app.getPath('userData'), 'rdp');
+    fs.mkdirSync(dir, { recursive: true });
+    const name = (cfg.name || cfg.host).replace(/[^\w.-]+/g, '_');
+    const file = path.join(dir, `${name}-embedded.rdp`);
+    fs.writeFileSync(file, rdpFileContent(cfg, { embedSize: { w: opts.pxW, h: opts.pxH } }), { mode: 0o600 });
+    emit('data', T(`\x1b[90mClient: ${client.name} – Marvin Mode (im Anwendungsfenster)\r\nRDP-Datei: ${file}\x1b[0m\r\n\r\n`));
+    try {
+      this.child = require('child_process').spawn(client.path, [file], { stdio: 'ignore', windowsHide: false });
+    } catch (e) {
+      emit('data', T(`\x1b[31mFehler beim Start: ${e.message}\x1b[0m\r\n`));
+      setTimeout(() => emit('exit', { code: 1, keep: true }), 0);
+      return;
+    }
+    this.child.on('error', (e) => emit('data', T(`\x1b[31mFehler beim Start: ${e.message}\x1b[0m\r\n`)));
+    this.child.on('exit', (code) => {
+      this.child = null;
+      const had = this.hwnd; this.hwnd = null;
+      if (this.closed) return;
+      if (had) emit('status', { rdpEmbed: 'detached' });
+      emit('data', T(`\r\n\x1b[90mRDP-Sitzung beendet (Code ${code}).\x1b[0m\r\n`));
+      emit('exit', { code: code || 0, keep: true });
+    });
+    emit('data', T('\x1b[90mWarte auf das Remotedesktop-Fenster (Anmeldung/Zertifikat ggf. im eigenen Dialog bestätigen)…\x1b[0m\r\n'));
+    const pid = this.child.pid;
+    embedMod.waitForWindow(pid, { cancelled: () => this.closed || !this.child }).then(async (hwnd) => {
+      if (!hwnd || this.closed || !this.child) {
+        if (!this.closed && this.child) emit('data', T('\x1b[33mDas Remotedesktop-Fenster konnte nicht eingebettet werden – es bleibt ein eigenes Fenster.\x1b[0m\r\n'));
+        return;
+      }
+      const ok = await embedMod.embed(hwnd, env.parentHwnd());
+      if (!ok || this.closed) return;
+      this.hwnd = hwnd;
+      this.embedRect(this.rect);
+      emit('data', T('\x1b[32mRDP-Sitzung im Pane eingebettet.\x1b[0m\r\n'));
+      emit('status', { rdpEmbed: 'attached' });
+    });
+  }
+  /** Position des Panes (CSS-Pixel im Fensterinhalt) oder null = verstecken (anderer Tab, Dialog offen …).
+   *  Wird auch nach Verschieben/Größenänderung des Hauptfensters erneut aufgerufen. */
+  embedRect(r) {
+    this.rect = r && r.w > 0 && r.h > 0 ? r : null;
+    if (!this.hwnd) return;
+    const m = require('./rdp-embed');
+    const scr = this.rect && this.env.toScreen ? this.env.toScreen(this.rect) : null;
+    if (scr) m.move(this.hwnd, scr); else m.hide(this.hwnd);
+    // Nach einer Größenänderung (entprellt) mstsc das Ende eines „Ziehens“ melden:
+    // erst dann passt es die Auflösung der Remote-Sitzung an (dynamic resolution)
+    if (scr && (!this._lastSize || this._lastSize.w !== scr.w || this._lastSize.h !== scr.h)) {
+      const first = !this._lastSize;
+      this._lastSize = { w: scr.w, h: scr.h };
+      if (!first) {
+        clearTimeout(this._sizedTimer);
+        this._sizedTimer = setTimeout(() => { if (this.hwnd) m.sized(this.hwnd); }, 500);
+      }
+    }
+  }
+  embedFocus() { if (this.hwnd) require('./rdp-embed').focus(this.hwnd); }
   write(d) { if (this.inner) this.inner.write(d); }
   resize(c, r) { if (this.inner) try { this.inner.resize(c, r); } catch (_) {} }
-  kill() { if (this.inner) { try { this.inner.kill(); } catch (_) {} this.inner = null; } }
+  kill() {
+    this.closed = true;
+    if (this.inner) { try { this.inner.kill(); } catch (_) {} this.inner = null; }
+    if (this.child) { try { this.child.kill(); } catch (_) {} this.child = null; this.hwnd = null; }
+  }
 }
 
 module.exports = { RdpSession, detectClients, rdpFileContent, freerdpArgs };

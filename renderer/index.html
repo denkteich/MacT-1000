@@ -23,11 +23,14 @@
       <button class="tb" id="btn-macros" data-cmd="macroMenu" title="Makros ausführen, aufzeichnen und verwalten"><span class="ic">⏵</span><span class="lbl">Makros</span></button>
       <div class="sep"></div>
       <button class="tb" data-cmd="settings" title="Einstellungen (⌘,)"><span class="ic">⚙</span></button>
+      <button class="tb" id="btn-topbar-hide" data-cmd="toggleTopbar" title="Obere Leiste ausblenden (⇧⌘B)"><span class="ic ic-top"></span></button>
     </div>
     <div class="quick">
       <input id="quick-input" type="text" spellcheck="false" placeholder="Quick Connect: user@host · telnet 10.0.0.1 · /dev/cu.usbserial 9600 · rdp host  (⌘K)">
     </div>
   </header>
+
+  <div id="topbar-mini" hidden><button id="topbar-show" data-cmd="toggleTopbar" title="Obere Leiste einblenden (⇧⌘B)"><span class="ic-top"></span></button></div>
 
   <div id="multi-banner" hidden>
     <span>⇶ Multi-Input aktiv – Eingaben gehen an <b id="multi-count">0</b> Panes.</span>
@@ -60,7 +63,7 @@
       <div class="side-tabs">
         <button class="side-tab on" data-tab="sessions">Sessions</button>
         <button class="side-tab" data-tab="files" title="Datei-Browser für die aktive SSH-Session (⇧⌘F)">Dateien (SCP)</button>
-        <button class="side-tab" data-tab="servers" title="Server: TFTP, FTP, HTTP, SFTP/SCP (⌥⌘T)">Server</button>
+        <button class="side-tab" data-tab="servers" title="Server: TFTP, FTP, HTTP, SFTP/SCP, DHCP, Syslog, NTP (⌥⌘T)">Server</button>
       </div>
       <div id="side-sessions" class="side-panel">
         <div class="side-head">
@@ -100,7 +103,7 @@
     </aside>
     <div id="sidebar-resizer"></div>
     <section id="workarea">
-      <nav id="tabbar"><div id="tabs"></div><button id="tab-add" title="Neuer Tab (⌘T)">＋</button></nav>
+      <nav id="tabbar"><button id="side-toggle" data-cmd="toggleSidebar" title="Seitenleiste ein-/ausblenden (⌘B)"><span class="ic-side"></span></button><div id="tabs"></div><button id="tab-add" title="Neuer Tab (⌘T)">＋</button></nav>
       <div id="workspaces"></div>
     </section>
   </div>

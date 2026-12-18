@@ -185,7 +185,7 @@ class Pane {
       }
       if (e.ctrlKey && e.shiftKey && !e.altKey && (/^[a-z]$/i.test(k) || k === 'Tab' || k === 'Enter')) return false; // Strg+Umschalt+… → Menü
       if (e.altKey && !e.ctrlKey && e.shiftKey && (k === 'ArrowRight' || k === 'ArrowLeft')) { e.preventDefault(); cyclePaneGlobal(k === 'ArrowRight' ? 1 : -1); return false; }
-      if (e.altKey && !e.ctrlKey && ((e.shiftKey && /^[admrst]$/i.test(k)) || (!e.shiftKey && /^[1-9]$/.test(k)))) return false;
+      if (e.altKey && !e.ctrlKey && ((e.shiftKey && /^[abdmrst]$/i.test(k)) || (!e.shiftKey && /^[1-9]$/.test(k)))) return false;
       return true;
     }
     if (e.metaKey) {
@@ -272,8 +272,10 @@ class Pane {
     if (pending) new MacroRun(this, pending.macro, pending.vars).start(false); // Makro mit „Vor dem Start verbinden“
     else if (this.cfg.macroId) autoStartMacro(this, this.cfg);
     const sid = this.sessionId;
-    const size = { cols: this.term.cols, rows: this.term.rows };
+    const dpr = window.devicePixelRatio || 1;
+    const size = { cols: this.term.cols, rows: this.term.rows, pxW: Math.round(this.body.clientWidth * dpr), pxH: Math.round(this.body.clientHeight * dpr) };
     this._cols = size.cols; this._rows = size.rows;
+    this.setRdpEmbed(null);
     const r = await api.open(sid, this.cfg, size);
     if (sid !== this.sessionId) return; // inzwischen neu gestartet
     // Größe hat sich während des Verbindungsaufbaus geändert -> nachreichen
@@ -512,6 +514,7 @@ class Pane {
   }
   markExited() {
     this.clearAutoClose();
+    this.setRdpEmbed(null);
     if (this.macroRun) this.macroRun.stop('Session beendet');
     if (REC.pane === this) stopRecording();
     this.state = 'exited';
@@ -625,7 +628,18 @@ class Pane {
     updateMultiUI();
   }
 
+  /** RDP „Marvin Mode“: mstsc-Fenster liegt über dem Pane-Inhalt (state: 'attached' | 'detached' | null) */
+  setRdpEmbed(state) {
+    const on = state === 'attached';
+    if (!!this.rdpEmbedded === on) return;
+    this.rdpEmbedded = on;
+    this._rdpRect = undefined;
+    this.el.classList.toggle('rdp-embedded', on);
+    rdpEmbedLoop();
+  }
+
   focus() {
+    if (this.rdpEmbedded && this.sessionId) { api.rdpEmbedFocus(this.sessionId); return; }
     if (this.term && this.state !== 'launcher') this.term.focus();
     else if (this.launcherQuick) this.launcherQuick.focus();
   }
@@ -1847,9 +1861,16 @@ function applySettings() {
     p.el.style.setProperty('--tbg', (THEMES[st.theme] || THEMES.standard).background);
     p.scheduleFit();
   }
-  document.body.dataset.theme = st.theme === 'light' ? 'light' : 'dark';
+  document.body.dataset.theme = LIGHT_THEMES.has(st.theme) ? 'light' : 'dark';
   $('#sidebar').hidden = st.sidebarVisible === false;
   $('#sidebar-resizer').hidden = st.sidebarVisible === false;
+  document.body.classList.toggle('sidebar-hidden', st.sidebarVisible === false);
+  const topHidden = st.topbarVisible === false;
+  if (document.body.classList.contains('topbar-hidden') !== topHidden) {
+    document.body.classList.toggle('topbar-hidden', topHidden);
+    $('#topbar-mini').hidden = !topHidden;
+    for (const p of S.panes.values()) if (p.term) p.scheduleFit();
+  }
   if (st.sidebarWidth) $('#sidebar').style.width = st.sidebarWidth + 'px';
 }
 async function saveSettings(patch) {
@@ -1943,6 +1964,7 @@ const COMMANDS = {
   selectAll: () => { const i = focusedInput(); if (i) i.select(); else activePane()?.term?.selectAll(); },
   settings: () => settingsDialog(S.settings, (f) => saveSettings(f)),
   toggleSidebar: () => saveSettings({ sidebarVisible: S.settings.sidebarVisible === false }),
+  toggleTopbar: () => saveSettings({ topbarVisible: S.settings.topbarVisible === false }),
   toggleFiles: () => { const p = activePane(); toggleFiles(p && p.cfg && p.cfg.type === 'ssh' && p !== FX.pane ? p : null); },
   fontInc: () => changeFont(1),
   fontDec: () => changeFont(-1),
@@ -2007,6 +2029,28 @@ async function waitCwd(pane, ms = 60000) {
   return false;
 }
 
+/* ---------- RDP „Marvin Mode“: Position der eingebetteten mstsc-Fenster nachführen ----------
+ * Das native Fenster liegt über der Web-Oberfläche. Es wird versteckt, sobald das Pane nicht sichtbar ist
+ * (anderer Tab, maximiertes anderes Pane) oder ein Dialog/Kontextmenü darüber liegen müsste. */
+let rdpEmbedTimer = null;
+function rdpEmbedLoop() {
+  const panes = [...S.panes.values()].filter(p => p.rdpEmbedded && p.sessionId);
+  if (!panes.length) { if (rdpEmbedTimer) { clearInterval(rdpEmbedTimer); rdpEmbedTimer = null; } return; }
+  if (!rdpEmbedTimer) rdpEmbedTimer = setInterval(rdpEmbedLoop, 150);
+  const overlay = $('#modal-root').children.length > 0 || !$('#ctx-menu').hidden || document.body.classList.contains('resizing') || !!S.drag;
+  for (const p of panes) {
+    let rect = null;
+    if (!overlay && p.body.isConnected && p.body.offsetParent !== null) {
+      const r = p.body.getBoundingClientRect();
+      if (r.width > 20 && r.height > 20) rect = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; // CSS-Pixel, main rechnet in Bildschirm-Pixel um
+    }
+    const key = rect ? `${rect.x},${rect.y},${rect.w},${rect.h}` : '';
+    if (key === p._rdpRect) continue;
+    p._rdpRect = key;
+    api.rdpEmbedRect(p.sessionId, rect);
+  }
+}
+
 function runCommand(cmd) { const f = COMMANDS[cmd]; if (f) f(); }
 
 /* =====================================================================
@@ -2031,7 +2075,11 @@ async function init() {
     if (p) { p.logFile = null; p.updateLogUi(); }
     toast(tx(`Protokolldatei konnte nicht geschrieben werden: ${error}`), 6000);
   });
-  api.onStatus(({ id, share }) => { const p = S.bySession.get(id); if (p && share) shareViewStatus(p, share); });
+  api.onStatus(({ id, share, rdpEmbed }) => {
+    const p = S.bySession.get(id);
+    if (p && share) shareViewStatus(p, share);
+    if (p && rdpEmbed) p.setRdpEmbed(rdpEmbed);
+  });
   initShare();
   api.onMenu(runCommand);
   initFiles();

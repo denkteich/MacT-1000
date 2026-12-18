@@ -140,6 +140,10 @@ async function paneLogDialog(pane, id) {
   });
 }
 
+const SERIAL_PROFILES = [
+  { label: '115200 / 8 / N / 1', baudRate: 115200, dataBits: 8, parity: 'none', stopBits: 1 },
+  { label: '9600 / 8 / N / 1', baudRate: 9600, dataBits: 8, parity: 'none', stopBits: 1 }
+];
 const BAUD_RATES = [300, 1200, 2400, 4800, 9600, 14400, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
 
 /**
@@ -207,7 +211,8 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
         chk('x11', cfg.x11, IS_WIN ? 'X11-Forwarding (-Y, z.B. VcXsrv)' : 'X11-Forwarding (-Y, XQuartz)'),
         chk('legacyAlgos', cfg.legacyAlgos, 'Alte Algorithmen erlauben (ältere Switches/Router)'),
         IS_WIN ? null : chk('shareConnection', cfg.shareConnection !== false, 'Verbindung mit Datei-Browser (SCP) teilen – keine zweite Anmeldung'),
-        IS_WIN ? null : chk('scpLegacy', cfg.scpLegacy, 'Klassisches SCP-Protokoll (scp -O) für Geräte ohne SFTP-Subsystem')),
+        IS_WIN ? null : chk('scpLegacy', cfg.scpLegacy, 'Klassisches SCP-Protokoll (scp -O) für Geräte ohne SFTP-Subsystem'),
+        chk('sudoAfterLogin', cfg.sudoAfterLogin, 'Nach dem Login „sudo -s“ ausführen und das gespeicherte Passwort erneut verwenden')),
       IS_WIN ? null : h('div', { class: 'kc-row' },
         h('button', { class: 'btn small', type: 'button', onclick: () => storeKeyInKeychain(idInput.value) }, 'Jetzt im Schlüsselbund hinterlegen…'),
         h('span', { class: 'hint' }, 'Fragt die Passphrase einmal ab und speichert sie (ssh-add --apple-use-keychain).')),
@@ -245,8 +250,25 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
       };
       await refresh();
       const baudInput = inp('baudRate', cfg.baudRate || 9600, { type: 'number', list: 'baud-list', min: 50 });
+      // Vorgefertigte Profile (Baudrate/Datenbits/Parität/Stoppbits); „Manuell“ lässt alle Felder frei
+      const profileSel = h('select', { 'data-serial-profile': '' },
+        h('option', { value: '' }, 'Manuell'),
+        SERIAL_PROFILES.map((p, i) => h('option', { value: String(i) }, p.label)));
+      const serialField = (n) => $(`[name=${n}]`, specific);
+      const matchProfile = () => {
+        const v = { baudRate: Number(baudInput.value), dataBits: Number(serialField('dataBits')?.value), parity: serialField('parity')?.value, stopBits: Number(serialField('stopBits')?.value) };
+        const i = SERIAL_PROFILES.findIndex(p => p.baudRate === v.baudRate && p.dataBits === v.dataBits && p.parity === v.parity && p.stopBits === v.stopBits);
+        profileSel.value = i < 0 ? '' : String(i);
+      };
+      profileSel.addEventListener('change', () => {
+        const p = SERIAL_PROFILES[Number(profileSel.value)];
+        if (!profileSel.value || !p) return;
+        baudInput.value = p.baudRate;
+        for (const k of ['dataBits', 'parity', 'stopBits']) { const el = serialField(k); if (el) el.value = String(p[k]); }
+      });
       specific.append(
         field('Schnittstelle', h('span', { class: 'with-btn' }, portSel, h('button', { class: 'btn small', type: 'button', title: 'Neu einlesen', onclick: refresh }, '↻'))),
+        field('Profil', profileSel, 'Lädt typische Einstellungen; die Werte unten lassen sich weiterhin manuell ändern.'),
         h('div', { class: 'grid4' },
           field('Baudrate', h('span', { class: 'contents' }, baudInput, h('datalist', { id: 'baud-list' }, BAUD_RATES.map(b => h('option', { value: b }))))),
           field('Datenbits', sel('dataBits', cfg.dataBits || 8, [5, 6, 7, 8])),
@@ -261,6 +283,8 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
           chk('addCrToLf', cfg.addCrToLf, 'Empfangenes LF als CR LF darstellen'),
           chk('wakeup', cfg.wakeup !== false, 'Nach dem Öffnen Enter senden')),
         h('p', { class: 'hint' }, 'Typisch für Cisco/HP/Juniper-Konsolen: 9600 8N1 ohne Flusskontrolle. ' + (IS_WIN ? 'USB-Adapter erscheinen als COM-Port (Geräte-Manager → Anschlüsse).' : 'USB-Adapter erscheinen als /dev/cu.usbserial-* bzw. /dev/cu.usbmodem*.')));
+      matchProfile();
+      for (const el of [baudInput, serialField('dataBits'), serialField('parity'), serialField('stopBits')]) if (el) { el.addEventListener('input', matchProfile); el.addEventListener('change', matchProfile); }
     } else if (type === 'rdp') {
       const clients = await api.rdpClients();
       const cOpts = [['auto', 'Automatisch']].concat(clients.map(c => [c.id, c.name]));
@@ -281,7 +305,9 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
         chk('ignoreCert', cfg.ignoreCert, 'Zertifikatswarnungen ignorieren'),
         chk('adminSession', cfg.adminSession, 'Admin-/Konsolensitzung')),
       h('p', { class: 'hint' }, clients.length
-        ? 'Gefundene Clients: ' + clients.map(c => c.name).join(', ') + '. Die RDP-Sitzung öffnet ein eigenes Fenster; das Pane zeigt Status und Log.'
+        ? 'Gefundene Clients: ' + clients.map(c => c.name).join(', ') + '. ' + (IS_WIN && S.settings.rdpMode === 'internal'
+          ? 'Marvin Mode: Die RDP-Sitzung (mstsc) wird in das Pane eingebettet.'
+          : 'Die RDP-Sitzung öffnet ein eigenes Fenster; das Pane zeigt Status und Log. Einbetten: Einstellungen → RDP-Verbindung (Marvin Mode).')
         : (IS_WIN ? 'mstsc.exe nicht gefunden.' : 'Kein RDP-Client gefunden. Installiere „Windows App“ (Mac App Store) oder FreeRDP (brew install freerdp).')));
     } else if (type === 'share') {
       specific.append(h('div', { class: 'grid3' },
@@ -412,6 +438,11 @@ function settingsDialog(settings, onSave) {
     h('div', { class: 'grid2' },
       field('Standard-Shell', inp('defaultShell', s.defaultShell, { placeholder: IS_WIN ? 'leer = PowerShell (z.B. cmd.exe, wsl.exe)' : 'leer = $SHELL (z.B. /bin/zsh)' })),
       field('Download-Ordner (SCP)', inp('downloadDir', s.downloadDir, { placeholder: 'leer = ~/Downloads' }))),
+    h('div', { class: 'grid2' },
+      field('RDP-Verbindung (Marvin Mode)', sel('rdpMode', s.rdpMode || 'external', [
+        ['external', 'Extern – eigenes Fenster (mstsc / Windows App)'],
+        ['internal', 'Intern – im Fenster der Anwendung (mstsc)']]),
+        IS_WIN ? 'Intern bettet die Remotedesktopverbindung (mstsc) direkt in das Pane ein.' : 'Intern ist nur unter Windows möglich; auf dem Mac öffnet RDP immer ein eigenes Fenster.')),
     h('div', { class: 'checks' },
       chk('cursorBlink', s.cursorBlink, 'Cursor blinkt'),
       chk('copyOnSelect', s.copyOnSelect, 'Markierten Text automatisch in die Zwischenablage kopieren'),
@@ -426,7 +457,7 @@ function settingsDialog(settings, onSave) {
       IS_WIN ? null : chk('loadKeychainKeys', s.loadKeychainKeys !== false, 'Beim Start SSH-Schlüssel aus dem Schlüsselbund in den ssh-agent laden'),
       chk('updateCheck', s.updateCheck !== false, 'Beim Start und alle 6 Stunden auf GitHub nach einer neuen MacT-1000-Version suchen'),
       chk('extAllow', s.extAllow !== false, IS_WIN ? 'Aufrufe von außen erlauben (Kommandozeile, Verknüpfungen, mact1000://-Links) – Befehle nur nach Rückfrage' : 'Aufrufe von außen erlauben (Automator, Terminal-Befehl mact1000, mact1000://-Links) – Befehle nur nach Rückfrage'),
-      chk('autoUpdate', s.autoUpdate !== false, IS_WIN ? 'Bei neuen Versionen nachfragen (im Browser herunterladen, später erinnern, überspringen)' : 'Bei neuen Versionen nachfragen (jetzt installieren, später erinnern, überspringen) und auf Wunsch automatisch laden (SHA-256 geprüft) und installieren'),
+      chk('autoUpdate', s.autoUpdate !== false, IS_WIN ? 'Bei neuen Versionen nachfragen (jetzt installieren, später erinnern, überspringen) und auf Wunsch automatisch laden (SHA-256 geprüft) und installieren – portable EXE: Download im Browser' : 'Bei neuen Versionen nachfragen (jetzt installieren, später erinnern, überspringen) und auf Wunsch automatisch laden (SHA-256 geprüft) und installieren'),
       chk('fxShowHidden', s.fxShowHidden, 'Datei-Browser: versteckte Dateien (.*) anzeigen')),
     h('div', { class: 'grid2', style: { marginTop: '6px' } },
       field('Aufrufe von außen ohne Platzangabe', sel('extDistribute', s.extDistribute || '', [['', 'nicht verteilen (je ein neuer Tab)'], ['2h', 'im Layout „Aufrufe“ oben/unten verteilen'], ['2v', 'im Layout „Aufrufe“ links/rechts verteilen'], ['4', 'im Layout „Aufrufe“ auf 2×2 verteilen']]),

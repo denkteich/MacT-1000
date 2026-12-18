@@ -15,6 +15,8 @@ const DEFAULT_SETTINGS = {
   confirmMultiPaste: true,
   theme: 'standard',
   sidebarVisible: true,
+  topbarVisible: true,
+  rdpMode: 'external',
   defaultShell: '',
   loadKeychainKeys: true,
   updateCheck: true,
@@ -108,7 +110,7 @@ const configIO = require('./config-io');
 // immer gemeinsam (sobald ein Netzordner gewählt ist)
 const ALWAYS_SHARED = ['macros', 'triggers', 'sessionFolders', 'configBackupKeep'];
 // niemals gemeinsam – gehören zum jeweiligen Rechner
-const LOCAL_ONLY = new Set(['language', 'windowWidth', 'windowHeight', 'sidebarWidth', 'sidebarVisible', 'downloadDir', 'defaultShell',
+const LOCAL_ONLY = new Set(['language', 'windowWidth', 'windowHeight', 'sidebarWidth', 'sidebarVisible', 'topbarVisible', 'rdpMode', 'downloadDir', 'defaultShell',
   'loadKeychainKeys', 'updateCheck', 'autoUpdate', 'extAllow', 'extDistribute', 'extTrusted', 'copySelV1523', 'tftpDir', 'tftpPort', 'tftpHost', 'tftpAllowWrite', 'tftpOverwrite', 'servers', 'sharedDir', 'sharedAllSettings', 'sharedTeamPassEnc', 'sharedTeamPass',
   'shareAllow', 'shareExtNoConfirm', 'sharePort', 'shareBind', 'shareViewerName']);
 

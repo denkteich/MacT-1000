@@ -35,4 +35,9 @@ exports.default = async (ctx) => {
   }
   // Kommandozeilen-Werkzeug ausführbar machen
   try { fs.chmodSync(path.join(ctx.appOutDir, `${name}.app`, 'Contents', 'Resources', 'bin', 'mact1000'), 0o755); } catch (_) {}
+  // Ad-hoc-Signatur über das ganze Bundle (sonst meldet macOS auf Apple Silicon „beschädigt“
+  // und die Signaturprüfung des automatischen Updates schlägt fehl)
+  if (process.platform === 'darwin') {
+    require('child_process').execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', path.join(ctx.appOutDir, `${name}.app`)], { stdio: 'inherit' });
+  }
 };

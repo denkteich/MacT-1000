@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, Menu, shell, dialog, clipboard, nativeTheme, nativeImage, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, dialog, clipboard, nativeTheme, nativeImage, safeStorage, screen } = require('electron');
 const { randomUUID } = require('node:crypto');
 const path = require('path');
 const fs = require('fs');
@@ -282,6 +282,10 @@ function createWindow() {
     const [w, h] = win.getSize();
     store.saveSettings({ ...store.getSettings(), windowWidth: w, windowHeight: h });
   });
+  // Marvin Mode: eingebettete RDP-Fenster mit dem Hauptfenster mitbewegen
+  if (IS_WIN) for (const ev of ['move', 'resize', 'maximize', 'unmaximize', 'restore', 'minimize', 'enter-full-screen', 'leave-full-screen', 'show', 'hide']) {
+    win.on(ev, () => sessions.rdpEmbedRefresh());
+  }
   win.on('close', (e) => { if (!confirmQuit()) e.preventDefault(); });
   win.on('closed', () => { paneLogs.stopAll(); win = null; });
   // Links aus dem Terminal im Standardbrowser öffnen
@@ -386,8 +390,9 @@ function buildMenu() {
       { label: 'Vorheriger Tab', accelerator: 'Cmd+Shift+[', click: () => send('prevTab') },
       { type: 'separator' },
       { label: 'Seitenleiste ein/aus', accelerator: 'Cmd+B', click: () => send('toggleSidebar') },
+      { label: 'Obere Leiste ein/aus', accelerator: 'Cmd+Shift+B', click: () => send('toggleTopbar') },
       { label: 'Datei-Browser (SCP) ein/aus', accelerator: 'Cmd+Shift+F', click: () => send('toggleFiles') },
-      { label: 'Server anzeigen (TFTP, FTP, HTTP, SFTP)', accelerator: 'Cmd+Alt+T', click: () => send('toggleServers') },
+      { label: 'Server anzeigen (TFTP, FTP, HTTP, SFTP, DHCP, Syslog, NTP)', accelerator: 'Cmd+Alt+T', click: () => send('toggleServers') },
       { label: 'Schrift größer', accelerator: 'Cmd+Plus', click: () => send('fontInc') },
       { label: 'Schrift kleiner', accelerator: 'Cmd+-', click: () => send('fontDec') },
       { label: 'Schrift zurücksetzen', accelerator: 'Cmd+0', click: () => send('fontReset') },
@@ -419,7 +424,7 @@ const WIN_ACC = {
   'Cmd+D': 'Ctrl+Shift+E', 'Cmd+Shift+D': 'Ctrl+Shift+O', 'Cmd+Alt+D': 'Alt+Shift+D', 'Cmd+R': 'Ctrl+Shift+R',
   'Cmd+Alt+Shift+D': 'Alt+Shift+T', 'Cmd+]': 'Ctrl+Shift+N', 'Cmd+[': 'Ctrl+Shift+P',
   'Cmd+Right': 'Alt+Shift+Right', 'Cmd+Left': 'Alt+Shift+Left', 'Cmd+Shift+Enter': 'Ctrl+Shift+X', 'Cmd+Alt+=': 'Ctrl+Shift+G',
-  'Cmd+Shift+]': 'Ctrl+PageDown', 'Cmd+Shift+[': 'Ctrl+PageUp', 'Cmd+B': 'Ctrl+Shift+B', 'Cmd+Shift+F': 'Ctrl+Shift+D',
+  'Cmd+Shift+]': 'Ctrl+PageDown', 'Cmd+Shift+[': 'Ctrl+PageUp', 'Cmd+B': 'Ctrl+Shift+B', 'Cmd+Shift+B': 'Alt+Shift+B', 'Cmd+Shift+F': 'Ctrl+Shift+D',
   'Cmd+Alt+T': 'Alt+Shift+S', 'Cmd+Plus': 'Ctrl+Plus', 'Cmd+-': 'Ctrl+-', 'Cmd+0': 'Ctrl+0'
 };
 for (let i = 1; i <= 9; i++) WIN_ACC[`Cmd+${i}`] = `Alt+${i}`;
@@ -650,6 +655,22 @@ const askRenderer = (q) => new Promise((resolve) => {
   askWaiters.set(reqId, resolve);
   win.webContents.send('fx:ask', { reqId, ...q });
 });
+// RDP „Marvin Mode“: mstsc im Anwendungsfenster (nur Windows)
+sessions.rdpEnv = {
+  mode: () => (store.getSettings().rdpMode === 'internal' ? 'internal' : 'external'),
+  parentHwnd: IS_WIN ? () => (win && !win.isDestroyed() ? require('./rdp-embed').hwndOf(win) : null) : null,
+  // CSS-Pixel im Fensterinhalt → physische Bildschirm-Pixel (null, wenn minimiert/unsichtbar)
+  toScreen: (r) => {
+    if (!win || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return null;
+    const cb = win.getContentBounds();
+    const z = win.webContents.getZoomFactor() || 1;
+    const dip = { x: Math.round(cb.x + r.x * z), y: Math.round(cb.y + r.y * z), width: Math.round(r.w * z), height: Math.round(r.h * z) };
+    const p = screen.dipToScreenRect(win, dip);
+    return { x: p.x, y: p.y, w: p.width, h: p.height };
+  }
+};
+ipcMain.on('rdp:embedRect', (_e, id, rect) => sessions.rdpEmbedRect(id, rect));
+ipcMain.on('rdp:embedFocus', (_e, id) => sessions.rdpEmbedFocus(id));
 sessions.shareEnv = {
   ask: askRenderer,
   get defaultName() { return shareDefaultName(); },
@@ -799,9 +820,9 @@ const updater = new Updater({
     const p = path.resolve(process.execPath, '..', '..', '..');
     return /\.app$/.test(p) ? p : null;
   },
-  // Windows – portable EXE: nur Hinweis; installierte Version (Setup): Installer laden und still installieren
+  // Windows – portable EXE: nur Hinweis (Download im Browser); installierte Version (Setup): Installer laden, prüfen und nach dem Beenden still installieren
   manualOnly: IS_PORTABLE && !process.env.MACT_UPDATE_TARGET,
-  // Windows: Download der neuen Version im Standard-Browser (Tests: nur protokollieren)
+  // Windows portable: Download der neuen Version im Standard-Browser (Tests: nur protokollieren)
   openUrl: (u) => {
     if (process.env.MACT_OPEN_LOG) { fs.appendFileSync(process.env.MACT_OPEN_LOG, u + '\n'); return; }
     return shell.openExternal(u);
@@ -842,18 +863,24 @@ ipcMain.handle('update:check', () => runUpdateCheck(true));
 ipcMain.handle('update:enabled', () => store.getSettings().updateCheck !== false);
 setInterval(() => { runUpdateCheck(false).catch(() => {}); }, 6 * 3600 * 1000).unref();
 
-// ---------- Server (TFTP, FTP, HTTP, SFTP/SCP) ----------
+// ---------- Server (TFTP, FTP, HTTP, SFTP/SCP, DHCP, Syslog, NTP) ----------
 const { TftpServer } = require('./tftp');
 const { FtpServer } = require('./ftp-server');
 const { HttpFileServer } = require('./http-server');
 const { SshFileServer } = require('./ssh-server');
-const SRV_NAMES = { tftp: 'TFTP', ftp: 'FTP', http: 'HTTP', ssh: 'SFTP/SCP' };
-const SRV_PORTS = { tftp: 69, ftp: 21, http: 8080, ssh: 2222 };
+const { DhcpServer } = require('./dhcp-server');
+const { SyslogServer } = require('./syslog-server');
+const { NtpServer } = require('./ntp-server');
+const SRV_NAMES = { tftp: 'TFTP', ftp: 'FTP', http: 'HTTP', ssh: 'SFTP/SCP', dhcp: 'DHCP', syslog: 'Syslog', ntp: 'NTP' };
+const SRV_PORTS = { tftp: 69, ftp: 21, http: 8080, ssh: 2222, dhcp: 67, syslog: 514, ntp: 123 };
 const servers = {
   tftp: new TftpServer(),
   ftp: new FtpServer(),
   http: new HttpFileServer(),
-  ssh: new SshFileServer({ hostKeyFile: () => path.join(app.getPath('userData'), 'server-hostkey') })
+  ssh: new SshFileServer({ hostKeyFile: () => path.join(app.getPath('userData'), 'server-hostkey') }),
+  dhcp: new DhcpServer(),
+  syslog: new SyslogServer(),
+  ntp: new NtpServer()
 };
 const srvStatus = (k) => ({ ...servers[k].status(), kind: k, name: SRV_NAMES[k] });
 for (const k of Object.keys(servers)) {
@@ -880,11 +907,13 @@ ipcMain.handle('srv:start', async (_e, k, o = {}) => {
   if (!password && saved.passwordEnc && o.user && o.user === saved.user) { try { password = store.decLocal(saved.passwordEnc); } catch (_) {} }
   const opts = {
     root: o.root, port: o.port, host: o.host, allowWrite: !!o.allowWrite, overwrite: !!o.allowWrite && !!o.overwrite, allowDelete: !!o.allowDelete,
-    user: String(o.user || '').trim(), password, anonymous: !!o.anonymous, listing: o.listing !== false, authorizedKeys: o.authorizedKeys || ''
+    user: String(o.user || '').trim(), password, anonymous: !!o.anonymous, listing: o.listing !== false, authorizedKeys: o.authorizedKeys || '',
+    extra: o.extra && typeof o.extra === 'object' ? { ...o.extra } : {}
   };
   await servers[k].start(opts);
   const cfg = { root: opts.root, port: Number(opts.port) || SRV_PORTS[k], host: opts.host || '0.0.0.0', allowWrite: opts.allowWrite, overwrite: opts.overwrite };
-  if (k !== 'tftp') Object.assign(cfg, { allowDelete: opts.allowDelete, user: opts.user, passwordEnc: password ? store.encLocal(password) : undefined });
+  if (['dhcp', 'syslog', 'ntp'].includes(k)) cfg.extra = (servers[k].opts && servers[k].opts.extra) || opts.extra;
+  else if (k !== 'tftp') Object.assign(cfg, { allowDelete: opts.allowDelete, user: opts.user, passwordEnc: password ? store.encLocal(password) : undefined });
   if (k === 'ftp') cfg.anonymous = opts.anonymous;
   if (k === 'http') cfg.listing = opts.listing;
   if (k === 'ssh') cfg.authorizedKeys = opts.authorizedKeys;
@@ -950,5 +979,5 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('before-quit', (e) => { if (!confirmQuit()) e.preventDefault(); });
-app.on('will-quit', () => { installOnQuit(); shareHost.stopAll().catch(() => {}); sessions.killAll(); fx.closeAll(); for (const sv of Object.values(servers)) sv.stop().catch(() => {}); });
+app.on('will-quit', () => { if (IS_WIN) require('./rdp-embed').shutdown(); installOnQuit(); shareHost.stopAll().catch(() => {}); sessions.killAll(); fx.closeAll(); for (const sv of Object.values(servers)) sv.stop().catch(() => {}); });
 app.on('window-all-closed', () => { sessions.killAll(); app.quit(); });

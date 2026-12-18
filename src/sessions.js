@@ -137,6 +137,8 @@ const SSH_PW_PROMPT = /(password|passwort|kennwort)[^\n:]*:\s*$/i;
 const stripCtl = (s) => String(s).replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '').replace(/\x1b\[[0-9;?<>=]*[ -\/]*[@-~]/g, '').replace(/\x1b[()][0-9A-Za-z]|\x1b[=>78DEHMc]/g, '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
 function attachSshAutoPassword(s, cfg, emit) {
   let buf = '', tries = 0, done = false, lastInput = 0;
+  // nach dem Login übernimmt ggf. attachSshSudo die Passwort-Prompts (sudo)
+  s._stopAutoPassword = () => { done = true; };
   const host = String(cfg.host || '').toLowerCase();
   // Eingaben von Benutzer/Makro merken: wer schon selbst antwortet, bekommt kein zweites Passwort dazwischen
   const origWrite = s.write.bind(s);
@@ -160,6 +162,48 @@ function attachSshAutoPassword(s, cfg, emit) {
     setTimeout(() => { if (lastInput >= seen) { tries--; return; } origWrite(cfg.password + '\r'); }, 200);
   });
   setTimeout(() => { done = true; }, 120000);
+}
+
+// Nach dem Login „sudo -s“ ausführen und das gespeicherte Passwort beim sudo-Prompt erneut eingeben.
+// Login gilt als erfolgt, sobald eine Shell-Eingabeaufforderung ($, #, %, >) erscheint und die Ausgabe kurz ruht.
+const SHELL_PROMPT = /[$#%>]\s*$/;
+const SUDO_PROMPT = /((password|passwort|kennwort)[^\n:]*|\[sudo\][^\n:]*):\s*$/i;
+function attachSshSudo(s, cfg, emit) {
+  let buf = '', phase = 'login', timer = null, sudoTries = 0;
+  const origWrite = s.write.bind(s);
+  const fire = () => {
+    timer = null;
+    if (phase !== 'login') return;
+    phase = 'sudo';
+    if (s._stopAutoPassword) s._stopAutoPassword();
+    buf = '';
+    origWrite('sudo -s\r');
+    setTimeout(() => { if (phase === 'sudo') phase = 'done'; }, 20000);
+  };
+  s.proc.onData((d) => {
+    if (phase === 'done') return;
+    buf = (buf + stripCtl(d)).slice(-400);
+    const line = buf.split(/\r?\n|\r/).filter(x => x.trim()).pop() || '';
+    if (phase === 'login') {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (SSH_PW_PROMPT.test(line) || /passphrase|login:\s*$|username:\s*$|\(yes\/no/i.test(line)) return;
+      if (SHELL_PROMPT.test(line)) timer = setTimeout(fire, 600);
+      return;
+    }
+    // phase 'sudo': Passwort-Prompt von sudo beantworten (einmal), danach fertig
+    if (SUDO_PROMPT.test(line) && !/passphrase/i.test(line)) {
+      buf = '';
+      if (!cfg.password || sudoTries++ >= 1) {
+        phase = 'done';
+        if (cfg.password) emit('data', T('\x1b[90m(Gespeichertes Passwort wurde von sudo abgelehnt – bitte manuell eingeben)\x1b[0m '));
+        return;
+      }
+      setTimeout(() => origWrite(cfg.password + '\r'), 150);
+      return;
+    }
+    if (SHELL_PROMPT.test(line) && /#\s*$/.test(line)) phase = 'done';
+  });
+  setTimeout(() => { if (phase === 'login') { phase = 'done'; if (timer) clearTimeout(timer); } }, 120000);
 }
 
 class SessionManager {
@@ -209,6 +253,7 @@ class SessionManager {
           s = new PtySession(file, [...(sshAuth?.args || []), ...args], opts, emit);
           s.fileAuth = { cfg: { ...cfg }, file, args, observer: sshAuth };
           if (cfg.password) attachSshAutoPassword(s, cfg, emit);
+          if (cfg.sudoAfterLogin && !cfg.remoteCommand) attachSshSudo(s, cfg, emit);
           break;
         }
         case 'telnet':
@@ -221,7 +266,7 @@ class SessionManager {
           break;
         case 'rdp':
           if (!cfg.host) throw new Error('Kein Host angegeben');
-          s = new RdpSession(cfg, opts, emit);
+          s = new RdpSession(cfg, { ...opts, pxW: size && size.pxW, pxH: size && size.pxH }, emit, this.rdpEnv || {});
           break;
         case 'share':
           if (!cfg.host) throw new Error('Kein Host angegeben');
@@ -261,6 +306,9 @@ class SessionManager {
   }
   resize(id, c, r) { const s = this.map.get(id); if (s && c > 0 && r > 0) { s.resize(c, r); if (this.tap) this.tap('resize', id, c, r); } }
   kill(id) { const s = this.map.get(id); if (s) { this.map.delete(id); s.kill(); } }
+  rdpEmbedRect(id, rect) { const s = this.map.get(id); if (s && s.embedRect) s.embedRect(rect); }
+  rdpEmbedRefresh() { for (const s of this.map.values()) if (s.hwnd && s.embedRect) s.embedRect(s.rect); }
+  rdpEmbedFocus(id) { const s = this.map.get(id); if (s && s.embedFocus) s.embedFocus(); }
   // Aktive Netzwerk-/Seriell-Verbindungen (für die Rückfrage beim Beenden)
   activeConnections() {
     const names = { ssh: 'SSH', telnet: 'Telnet', serial: 'Seriell', share: 'Freigabe' };

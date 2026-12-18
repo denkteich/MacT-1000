@@ -29,3 +29,7 @@ const THEMES = {
     brightBlack: '#57606a', brightRed: '#a40e26', brightGreen: '#1a7f37', brightYellow: '#633c01', brightBlue: '#218bff', brightMagenta: '#a475f9', brightCyan: '#3192aa', brightWhite: '#8c959f'
   }
 };
+// Kopie des hellen Schemas
+THEMES.hellmut = { ...THEMES.light, name: 'Hellmut Bier' };
+/** Themes mit heller Oberfläche */
+const LIGHT_THEMES = new Set(['light', 'hellmut']);

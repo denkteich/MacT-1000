@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('api', {
 
   listSerial: () => ipcRenderer.invoke('serial:list'),
   rdpClients: () => ipcRenderer.invoke('rdp:clients'),
+  rdpEmbedRect: (id, rect) => ipcRenderer.send('rdp:embedRect', id, rect),
+  rdpEmbedFocus: (id) => ipcRenderer.send('rdp:embedFocus', id),
   openFile: (o) => ipcRenderer.invoke('dialog:openFile', o),
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   writeClipboard: (t) => ipcRenderer.send('clipboard:write', t),
