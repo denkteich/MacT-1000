@@ -23,8 +23,8 @@ The user interface is available in **English** and **German** – menus, dialogs
 ## Installation on macOS
 
 1. Unzip the matching ZIP file:
-   - `MacT-1000-1.9.8-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.8-x64-mac.zip` – Intel Macs
+   - `MacT-1000-1.9.10-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.10-x64-mac.zip` – Intel Macs
 2. Drag `MacT-1000.app` to `/Applications`.
 3. The app is ad-hoc signed but not notarized by Apple. Before the first start, run once in Terminal:
    ```bash
@@ -42,11 +42,11 @@ Windows 10/11 (64-bit). Two variants:
 
 | | Installable (setup) | Portable |
 |---|---|---|
-| File | `MacT-1000-1.9.8-setup.exe` | `MacT-1000-1.9.8-portable.exe` |
+| File | `MacT-1000-1.9.10-setup.exe` | `MacT-1000-1.9.10-portable.exe` |
 | Installation | Wizard (English/German); default folder `%LOCALAPPDATA%\Programs\MacT-1000`, folder selectable; Start menu and desktop shortcut | none – copy the EXE anywhere (e.g. `C:\Tools`, USB stick) and start it |
 | Administrator rights | not required (installs for the current user only) | not required |
 | `mact1000://` links | registered during installation (former `wint1000://` links as well) | in the "External calls" window → "Set up links for this EXE" |
-| Updates | notice; "Download" downloads the new installer in the browser, then quit MacT-1000 and run the installer | notice; "Download" downloads the new portable EXE in the browser, then replace the old EXE |
+| Updates | automatic (from 1.9.10): the installer is downloaded in the background (SHA-256 verified) and installed silently after confirmation, then MacT-1000 restarts | notice; "Download" downloads the new portable EXE in the browser, then replace the old EXE |
 | Uninstall | Settings → Apps → MacT-1000 | delete the EXE |
 
 Neither variant is code-signed. On the first start Windows SmartScreen may show "Windows protected your PC" → "More info" → "Run anyway".
@@ -79,7 +79,7 @@ Features and user interface are the same as on macOS. Differences:
 | File transfer (SCP) | Sidebar tab "Files (SCP)" follows the active SSH pane: browse directories, upload/download files and folders with progress, drag & drop from Finder/Explorer, create folders, rename, delete, "Change to this directory in the terminal (cd)" |
 | Servers (TFTP, FTP, HTTP, SFTP/SCP) | Sidebar tab "Servers": four file servers, each configurable and startable on its own – directory, port, network address, user/password, permissions (read, upload, overwrite, delete). Shared transfer list with progress, e.g. for firmware updates and configuration backups of switches/routers |
 | External calls | Start from Automator, Shortcuts, AppleScript, Terminal, batch files or PowerShell (`mact1000 --local --run "uptime"`) and via `mact1000://` links – local shell, SSH, Telnet, serial, RDP, saved sessions and folders, with commands and macros, output to a file and automatic closing afterwards (`--log`, `--close`, `--quit`) as well as fixed slots in a split tab (`--layout core --slot top`, then `--slot bottom`); commands only after confirmation |
-| Updates | Checks the latest GitHub release at startup and every 6 hours and asks first: install now (Windows: download), remind later or skip this version; macOS then downloads (SHA-256 verified), installs after confirmation and restarts; Windows only starts the download in the browser |
+| Updates | Checks the latest GitHub release at startup and every 6 hours and asks first: install now (Windows: download), remind later or skip this version; macOS and the Windows setup version then download (SHA-256 verified), install after confirmation and restart; the portable EXE only starts the download in the browser |
 | Telnet | Own implementation with option negotiation (ECHO, SGA, TTYPE, NAWS = window size), auto-login, CR/LF mode, raw TCP for console servers, Break/Interrupt. If a password is stored, auto-login is enabled automatically |
 | Serial | All `/dev/cu.*` ports (Windows: COM ports), baud rate 300–921600, data bits, parity, stop bits, RTS/CTS or XON/XOFF, break signal (e.g. Cisco ROMMON), toggle DTR/RTS, local echo |
 | RDP | macOS: starts "Windows App" (Microsoft, App Store) with a generated .rdp file, or FreeRDP (`brew install freerdp`, password prompt in the pane). Windows: `mstsc.exe`. Resolution, multi-monitor, clipboard, drives, RD Gateway, admin session |
@@ -195,13 +195,21 @@ Notes:
 
 ### Updates on Windows
 
-From 1.8.4 on there is no automatic update on Windows any more, only the notice about a new version with the **Download** button (in the window, in the blue notice and under Help → Check for Updates…). MacT-1000 itself downloads, replaces and installs nothing.
+**Installed version (setup) – automatic update (from 1.9.10):** As on macOS, without quitting MacT-1000 and running the installer by hand.
 
-- **Installed version (setup):** **Download** starts the download of `MacT-1000-<version>-setup.exe` from the release in the default browser. Then quit MacT-1000 and run the installer; settings and sessions are kept.
-- **Portable EXE:** **Download** starts the download of `MacT-1000-<version>-portable.exe`. Then quit MacT-1000 and replace the old EXE with the new one.
-- If the file is missing from the release, the release page opens instead.
-- **Remind me later** and **Skip this version** work as on macOS.
-- Leftovers of earlier automatic updates (`%APPDATA%\MacT-1000\updates`) are removed at startup.
+1. When a new version is available, MacT-1000 downloads `MacT-1000-<version>-setup.exe` from the release in the background (progress in the blue notice). Size and the **SHA-256 checksum** from GitHub are verified; downloads come from github.com only.
+2. Then you are asked **Restart now** or **Later**:
+   - **Restart now:** MacT-1000 quits, the installer runs silently in the background (no wizard) into the existing installation folder, then MacT-1000 starts in the new version.
+   - **Later:** The update is installed silently the next time MacT-1000 is quit normally (no restart).
+3. Settings, sessions, macros and shortcuts are kept. After the restart MacT-1000 reports "updated from … to …"; if the installation fails, the last lines of `%APPDATA%\MacT-1000\updates\install.log` are shown.
+4. To turn it off: Settings → "Ask about new versions …". Then only the notice remains.
+
+Coming from 1.9.9 or older, install 1.9.10 once by hand as before; from then on updates are automatic.
+
+**Portable EXE – notice only:** **Download** starts the download of `MacT-1000-<version>-portable.exe` in the default browser. Then quit MacT-1000 and replace the old EXE with the new one. If the file is missing from the release, the release page opens instead.
+
+**Remind me later** and **Skip this version** work for both variants as on macOS.
+
 - Installations of the former WinT-1000 (up to 1.5.23) find the update to MacT-1000 through their previous release location, provided it is published there (see "Releases on GitHub").
 
 ## External calls (Automator, Terminal, Windows, links)
@@ -640,7 +648,7 @@ src/version.js     Version comparison for the configuration version
 src/update.js      Query of the latest release on GitHub (update notice)
 src/updater.js     Automatic update: selects the macOS or Windows variant
 src/updater-mac.js Update on macOS: download, SHA-256 check, unpack, replace after quitting
-src/updater-win.js Update on Windows: notice only, download of installer or portable EXE in the browser
+src/updater-win.js Update on Windows: setup downloads, verifies and installs silently after quitting; portable EXE: download in the browser
 src/launch.js      External calls: evaluate command line and mact1000:// links
 src/share.js       Pane sharing: share service (SSH server, password, blocking, write access) and viewer connection
 src/compat.js      Identifiers of earlier versions (data takeover, former links and formats)

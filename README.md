@@ -23,8 +23,8 @@ Die Oberfläche gibt es auf **Deutsch** und **Englisch** – Menüs, Dialoge, Hi
 ## Installation unter macOS
 
 1. Passende ZIP-Datei entpacken:
-   - `MacT-1000-1.9.8-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.8-x64-mac.zip` – Intel-Macs
+   - `MacT-1000-1.9.10-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.10-x64-mac.zip` – Intel-Macs
 2. `MacT-1000.app` nach `/Programme` ziehen.
 3. Die App ist ad-hoc signiert, aber nicht von Apple notarisiert. Beim ersten Start daher einmalig im Terminal:
    ```bash
@@ -42,11 +42,11 @@ Windows 10/11 (64 Bit). Zwei Varianten:
 
 | | Installierbar (Setup) | Portable |
 |---|---|---|
-| Datei | `MacT-1000-1.9.8-setup.exe` | `MacT-1000-1.9.8-portable.exe` |
+| Datei | `MacT-1000-1.9.10-setup.exe` | `MacT-1000-1.9.10-portable.exe` |
 | Installation | Assistent (Deutsch/Englisch); Standardordner `%LOCALAPPDATA%\Programs\MacT-1000`, Ordner wählbar; Startmenü- und Desktop-Verknüpfung | keine – EXE an einen beliebigen Ort kopieren (z. B. `C:\Tools`, USB-Stick) und starten |
 | Administratorrechte | nicht nötig (Installation nur für das eigene Benutzerkonto) | nicht nötig |
 | `mact1000://`-Links | werden bei der Installation eingerichtet (frühere `wint1000://`-Links ebenfalls) | im Fenster „Aufruf von außen“ → „Links für diese EXE einrichten“ |
-| Updates | Hinweis; „Herunterladen“ lädt den neuen Installer im Browser, danach MacT-1000 beenden und den Installer starten | Hinweis; „Herunterladen“ lädt die neue portable EXE im Browser, danach die alte EXE ersetzen |
+| Updates | automatisch (ab 1.9.10): Installer wird im Hintergrund geladen (SHA-256 geprüft) und nach Rückfrage still installiert, MacT-1000 startet danach neu | Hinweis; „Herunterladen“ lädt die neue portable EXE im Browser, danach die alte EXE ersetzen |
 | Deinstallation | Einstellungen → Apps → MacT-1000 | EXE löschen |
 
 Beide Varianten sind nicht signiert. Windows SmartScreen meldet beim ersten Start ggf. „Der Computer wurde durch Windows geschützt“ → „Weitere Informationen“ → „Trotzdem ausführen“.
@@ -75,21 +75,21 @@ Funktionen und Oberfläche sind dieselben wie unter macOS. Unterschiede:
 |---|---|
 | Lokale Shell | Login-Shell ($SHELL, z. B. zsh), Startverzeichnis, Startbefehl, ⌘D dupliziert inkl. aktuellem Verzeichnis |
 | SSH-Schlüssel & Schlüsselbund | Option pro Session (Standard: an): Passphrase wird beim ersten Verbinden im macOS-Schlüsselbund gespeichert (`UseKeychain`/`AddKeysToAgent`) und danach automatisch genutzt. Zusätzlich: Ablage → „SSH-Schlüssel im Schlüsselbund hinterlegen…“ und beim Start `ssh-add --apple-load-keychain` |
-| SSH | Nutzt das System-`ssh` → `~/.ssh/config`, Schlüssel, ssh-agent, Jump-Hosts (-J), Port-Weiterleitungen (L/R/D), Agent-/X11-Forwarding, Keepalive, Option für alte Algorithmen (ältere Switches), gespeichertes Passwort wird beim Login-Prompt automatisch eingegeben (siehe „Passwörter“) |
+| SSH | Nutzt das System-`ssh` → `~/.ssh/config`, Schlüssel, ssh-agent, Jump-Hosts (-J), Port-Weiterleitungen (L/R/D), Agent-/X11-Forwarding, Keepalive, Option für alte Algorithmen (ältere Switches), gespeichertes Passwort wird beim Login-Prompt automatisch eingegeben (siehe „Passwörter“); optional nach dem Login automatisch `sudo -s` mit erneut eingegebenem gespeichertem Passwort |
 | SCP-Dateiübertragung | Seitenleisten-Tab „Dateien (SCP)“ folgt dem aktiven SSH-Pane: Verzeichnisse durchsuchen, Hoch-/Herunterladen von Dateien und Ordnern mit Fortschritt, Drag & Drop aus dem Finder, Ordner anlegen, umbenennen, löschen, „Im Terminal hierhin wechseln (cd)“. Nutzt die Anmeldung der Terminal-Session mit (siehe unten) |
-| Server (TFTP, FTP, HTTP, SFTP/SCP) | Seitenleisten-Tab „Server“: vier Dateiserver, jeder einzeln konfigurierbar und startbar – Verzeichnis, Port, Netzwerkadresse, Benutzer/Passwort, Rechte (Lesen, Hochladen, Überschreiben, Löschen). Gemeinsame Liste der Übertragungen mit Fortschritt, z. B. für Firmware-Updates und Konfigurations-Backups von Switches/Routern |
+| Server (TFTP, FTP, HTTP, SFTP/SCP, DHCP, Syslog, NTP) | Seitenleisten-Tab „Server“: vier Dateiserver, jeder einzeln konfigurierbar und startbar – Verzeichnis, Port, Netzwerkadresse, Benutzer/Passwort, Rechte (Lesen, Hochladen, Überschreiben, Löschen). Gemeinsame Liste der Übertragungen mit Fortschritt, z. B. für Firmware-Updates und Konfigurations-Backups von Switches/Routern. Dazu ein DHCP-Server (Adressbereich, Maske, Gateway, DNS, Domäne, TFTP-Server/Bootdatei – Option 66/67, Leases werden angezeigt), ein Syslog-Server (UDP, optional TCP; schreibt `syslog.log` oder eine Datei je Absender) und ein NTP-/SNTP-Server mit der Uhrzeit dieses Rechners |
 | Aufruf von außen | Start aus Automator, Kurzbefehlen, AppleScript oder Terminal (`mact1000 --local --run "uptime"`) und über `mact1000://`-Links – lokale Shell, SSH, Telnet, Seriell, RDP, gespeicherte Sessions und Ordner, mit Befehlen und Makros, Ausgabe in eine Datei und automatischem Schließen danach (`--log`, `--close`, `--quit`) sowie festen Plätzen in einem geteilten Tab (`--layout core --slot oben`, dann `--slot unten`); Befehle nur nach Rückfrage |
-| Update | Prüft beim Start und alle 6 Stunden das neueste Release auf GitHub, fragt vorher: jetzt installieren (Windows: herunterladen), später erinnern oder Version überspringen; macOS lädt dann (SHA-256 geprüft), installiert nach Rückfrage und startet neu; Windows startet nur den Download im Browser |
+| Update | Prüft beim Start und alle 6 Stunden das neueste Release auf GitHub, fragt vorher: jetzt installieren (Windows: herunterladen), später erinnern oder Version überspringen; macOS und die Windows-Setup-Version laden dann (SHA-256 geprüft), installieren nach Rückfrage und starten neu; die portable EXE startet nur den Download im Browser |
 | Telnet | Eigene Implementierung mit Optionsverhandlung (ECHO, SGA, TTYPE, NAWS = Fenstergröße), Auto-Login, CR/LF-Modus, Raw-TCP für Konsolenserver, Break/Interrupt. Ist ein Passwort hinterlegt, ist Auto-Login automatisch aktiv |
-| Seriell | Alle `/dev/cu.*`-Ports, Baudrate 300–921600, Datenbits, Parität, Stoppbits, RTS/CTS bzw. XON/XOFF, Break-Signal (z. B. Cisco ROMMON), DTR/RTS umschalten, lokales Echo |
-| RDP | Startet „Windows App“ (Microsoft, App Store) über eine erzeugte .rdp-Datei oder FreeRDP (`brew install freerdp`, Passwortabfrage im Pane). Auflösung, Multi-Monitor, Zwischenablage, Laufwerke, RD-Gateway, Admin-Session |
+| Seriell | Alle `/dev/cu.*`-Ports, Profile 115200/8/N/1 und 9600/8/N/1 per Auswahlliste (Werte bleiben manuell änderbar), Baudrate 300–921600, Datenbits, Parität, Stoppbits, RTS/CTS bzw. XON/XOFF, Break-Signal (z. B. Cisco ROMMON), DTR/RTS umschalten, lokales Echo |
+| RDP | Startet „Windows App“ (Microsoft, App Store) über eine erzeugte .rdp-Datei oder FreeRDP (`brew install freerdp`, Passwortabfrage im Pane). Auflösung, Multi-Monitor, Zwischenablage, Laufwerke, RD-Gateway, Admin-Session. Unter Windows wahlweise extern (eigenes mstsc-Fenster) oder intern im Pane eingebettet: Einstellungen → „RDP-Verbindung (Marvin Mode)“ |
 | Split-Panes | Jedes Pane beliebig vertikal (nebeneinander) und horizontal (untereinander) teilbar, Trenner per Maus ziehen (Doppelklick = 50/50), Pane maximieren, gleichmäßig verteilen, Pane in neuen Tab verschieben. Tabs und Panes per Drag & Drop neu anordnen (siehe unten) |
 | Multi-Input | Tastatureingaben gehen gleichzeitig an alle markierten Panes – über Tabs hinweg. Pro Pane über das ⇶-Symbol ein-/ausschließbar. Markierte Panes sind orange umrandet |
 | Makros | Abläufe „warte auf Ausgabe → sende Eingabe“, manuell erstellen oder aufzeichnen, Variablen mit Abfrage beim Start, Schleifen über Zahlen (1,2,3 7-10) oder Texte, Autostart nach dem Verbinden, Ausführung auf mehreren Panes; Auto-Antworten auf bestimmte Ausgaben (siehe unten) |
 | Multi-Paste | Text/Befehle an ausgewählte Panes senden: als Block (Bracketed Paste) oder zeilenweise mit Verzögerung, Platzhalter `{{name}}`, `{{host}}`, `{{user}}`, `{{n}}`, Verlauf der letzten 20 Einträge |
 | Pane-Freigabe | Ein Pane für andere Rechner mit MacT-1000 freigeben (Pane-Menü → „Session freigeben…“): verschlüsselt per SSH, Passwort, nur lesen oder Schreiben nach Bestätigung, Gültigkeit, Zuschauerliste mit Trennen; Zuschauer verbinden sich per Quick Connect `share host` (siehe unten) |
 | Session-Verwaltung | Seitenleiste mit Ordnern und beliebig tiefen Unterordnern (Rechtsklick → „Neuer Ordner…“ / „Neuer Unterordner…“, Sessions und Ordner per Drag & Drop verschieben), Farben, Filter; Passwörter verschlüsselt über den macOS-Schlüsselbund, Standard-Passwort pro Ordner; CSV-Import mit Unterordnern; Export/Import der gesamten Konfiguration; optional gemeinsame Konfiguration auf einem Netzlaufwerk für alle Macs (siehe unten) |
-| Komfort | Quick Connect (`user@host`, `telnet host 2001`, `/dev/cu.usbserial 115200`, `rdp admin@host`), Drag & Drop von Sessions auf Panes (Rand = geteilt öffnen), Ordner „Alle als Kacheln öffnen“, Suche im Puffer, Puffer als Log speichern, Rechtsklick kopieren/einfügen, 4 Farbschemata, Layout-Wiederherstellung |
+| Komfort | Quick Connect (`user@host`, `telnet host 2001`, `/dev/cu.usbserial 115200`, `rdp admin@host`), Drag & Drop von Sessions auf Panes (Rand = geteilt öffnen), Ordner „Alle als Kacheln öffnen“, Suche im Puffer, Puffer als Log speichern, Rechtsklick kopieren/einfügen, 5 Farbschemata (u. a. „Hellmut Bier“, eine Kopie von „Hell“), Seitenleiste (⌘B) und obere Leiste (⇧⌘B) per Knopf aus- und einblendbar, Layout-Wiederherstellung |
 
 ## Konfiguration exportieren / importieren
 
@@ -195,13 +195,21 @@ Hinweise:
 
 ### Updates unter Windows
 
-Ab 1.8.4 gibt es unter Windows kein automatisches Update mehr, nur noch den Hinweis auf eine neue Version mit dem Knopf **Herunterladen** (im Fenster, im blauen Hinweis und unter Hilfe → Nach Updates suchen…). MacT-1000 lädt, ersetzt und installiert selbst nichts.
+**Installierte Version (Setup) – automatisches Update (ab 1.9.10):** Wie unter macOS, ohne dass MacT-1000 von Hand beendet und der Installer gestartet werden muss.
 
-- **Installierte Version (Setup):** **Herunterladen** startet im Standard-Browser den Download von `MacT-1000-<Version>-setup.exe` aus dem Release. Danach MacT-1000 beenden und den Installer starten; Einstellungen und Sessions bleiben erhalten.
-- **Portable EXE:** **Herunterladen** startet den Download von `MacT-1000-<Version>-portable.exe`. Danach MacT-1000 beenden und die alte EXE durch die neue ersetzen.
-- Fehlt die Datei im Release, öffnet sich stattdessen die Release-Seite.
-- **Später erinnern** und **Diese Version überspringen** funktionieren wie unter macOS.
-- Reste früherer automatischer Updates (`%APPDATA%\MacT-1000\updates`) werden beim Start entfernt.
+1. Bei einer neuen Version lädt MacT-1000 `MacT-1000-<Version>-setup.exe` aus dem Release im Hintergrund (Fortschritt im blauen Hinweis). Geprüft werden Größe und **SHA-256-Prüfsumme** von GitHub; heruntergeladen wird nur von github.com.
+2. Danach die Frage **Jetzt neu starten** oder **Später**:
+   - **Jetzt neu starten:** MacT-1000 beendet sich, der Installer läuft still im Hintergrund (ohne Assistent) in den bisherigen Installationsordner, danach startet MacT-1000 in der neuen Version.
+   - **Später:** Das Update wird beim nächsten normalen Beenden still installiert (ohne Neustart).
+3. Einstellungen, Sessions, Makros und Verknüpfungen bleiben erhalten. Nach dem Neustart meldet MacT-1000 „von … auf … aktualisiert“; schlägt die Installation fehl, erscheinen die letzten Zeilen aus `%APPDATA%\MacT-1000\updates\install.log`.
+4. Abschalten: Einstellungen → „Bei neuen Versionen nachfragen …“. Dann gibt es nur noch den Hinweis.
+
+Wer von 1.9.9 oder älter kommt, installiert 1.9.10 einmal wie bisher von Hand; ab dann läuft das Update automatisch.
+
+**Portable EXE – nur Hinweis:** **Herunterladen** startet im Standard-Browser den Download von `MacT-1000-<Version>-portable.exe`. Danach MacT-1000 beenden und die alte EXE durch die neue ersetzen. Fehlt die Datei im Release, öffnet sich stattdessen die Release-Seite.
+
+**Später erinnern** und **Diese Version überspringen** funktionieren bei beiden Varianten wie unter macOS.
+
 - Installationen der früheren WinT-1000 (bis 1.5.23) finden das Update auf MacT-1000 über ihr bisheriges Release-Verzeichnis, sofern es dort bereitgestellt ist (siehe „Releases auf GitHub“).
 
 ## Aufruf von außen (Automator, Terminal, Links)
@@ -638,7 +646,7 @@ src/version.js    Versionsvergleich für die Konfigurationsversion
 src/update.js     Abfrage des neuesten Releases auf GitHub (Update-Hinweis)
 src/updater.js    Automatisches Update: wählt die Variante für macOS bzw. Windows
 src/updater-mac.js Update unter macOS: Download, SHA-256-Prüfung, Entpacken, Austausch nach dem Beenden
-src/updater-win.js Update unter Windows: nur Hinweis, Download von Installer bzw. portable EXE im Browser
+src/updater-win.js Update unter Windows: Setup lädt, prüft und installiert still nach dem Beenden; portable EXE: Download im Browser
 src/sftp.js       SSH-Anmeldung des Windows-Datei-Browsers (ssh2) und SFTP-Rückfalloption
 src/scp-win.js    Datei-Browser unter Windows: Auflisten per Shell, Übertragung per SCP-Protokoll
 src/compat.js     Kennungen früherer Versionen (Datenübernahme, frühere Links und Formate)

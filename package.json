@@ -1,7 +1,7 @@
 {
   "name": "mact1000",
   "productName": "MacT-1000",
-  "version": "1.9.8",
+  "version": "1.9.10",
   "description": "Terminal-Client für macOS und Windows: Lokale Shell, SSH, Telnet, Serielle Konsole, RDP, SCP-Dateiübertragung, TFTP-/FTP-/HTTP-/SFTP-Server – mit Split-Panes, Multi-Input und Multi-Paste",
   "main": "src/main.js",
   "author": "Harald Thomas",
@@ -69,6 +69,7 @@
     ],
     "mac": {
       "category": "public.app-category.developer-tools",
+      "artifactName": "${productName}-${version}-${arch}-mac.${ext}",
       "target": [
         "zip"
       ],
