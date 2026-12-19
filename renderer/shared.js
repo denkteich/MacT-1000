@@ -38,6 +38,7 @@ async function reloadFromShared(info = {}) {
   S.sessions = await api.getSessions();
   const st = await api.getSettings();
   S.settings = st;
+  await loadFolderPw(); // Ordner- und Makro-Passwörter (mit Team-Passphrase aus dem Netzordner)
   applySettings();
   renderSidebar();
   await refreshSharedStatus();
@@ -45,6 +46,20 @@ async function reloadFromShared(info = {}) {
     const who = info.by ? ` von ${info.by}` : '';
     toast(info.resynced ? 'Netzwerk-Konfiguration wieder erreichbar – lokale Änderungen abgeglichen' : `Konfiguration${who} aktualisiert`, 3200);
   }
+}
+
+/** Wo Passwörter gespeichert werden (Hinweis in Session-Editor und Ordner-Passwort) */
+function teamPwShared() {
+  const st = (typeof SHARED !== 'undefined' && SHARED.status) || {};
+  return !!(st.enabled && st.teamSecrets && st.secretsState !== 'mismatch' && st.secretsState !== 'nopass');
+}
+function pwStorageHint() {
+  const st = (typeof SHARED !== 'undefined' && SHARED.status) || {};
+  if (teamPwShared()) {
+    return 'Wird verschlüsselt mit der Team-Passphrase in der Netzwerk-Konfiguration gespeichert und steht auf allen Rechnern mit derselben Passphrase zur Verfügung.';
+  }
+  if (st.enabled) return (IS_WIN ? 'Wird verschlüsselt im Windows-Benutzerkonto gespeichert (DPAPI)' : 'Wird verschlüsselt gespeichert (macOS-Schlüsselbund)') + ', nur auf diesem Rechner. Zum Teilen in der Netzwerk-Konfiguration „Passwörter im Team teilen“ einschalten.';
+  return IS_WIN ? 'Wird verschlüsselt im Windows-Benutzerkonto gespeichert (DPAPI).' : 'Wird verschlüsselt gespeichert (macOS-Schlüsselbund).';
 }
 
 /** Rückgabe von saveSessions/saveSettings prüfen */
@@ -369,7 +384,7 @@ async function sharedConfigDialog() {
   const dirInp = inp('dir', st.dir || '', { placeholder: '/Volumes/Team/MacT-1000', spellcheck: 'false' });
   const pick = h('button', { class: 'btn small', type: 'button', onclick: async () => { const d = await api.shared.pickDir(dirInp.value || ''); if (d) { dirInp.value = d; probe(); } } }, 'Auswählen…');
   const allL = chk('allSettings', !!st.allSettings, 'Auch allgemeine Einstellungen teilen (Schrift, Farbschema, Cursor, Verhalten …)');
-  const tpL = chk('useTeamPass', !!st.teamPassSet, 'Passwörter im Team teilen (verschlüsselt mit gemeinsamer Team-Passphrase)');
+  const tpL = chk('useTeamPass', !!st.teamPassSet, 'Passwörter im Team teilen (Sessions, Ordner und Makros – verschlüsselt mit gemeinsamer Team-Passphrase)');
   const tpChk = tpL.querySelector('input');
   const tp = inp('teamPass', '', { type: 'password', placeholder: st.teamPassSet ? 'gesetzt – leer lassen = unverändert' : 'mind. 8 Zeichen, auf allen Rechnern gleich', disabled: !st.teamPassSet });
   tpChk.addEventListener('change', () => { tp.disabled = !tpChk.checked; if (tpChk.checked) tp.focus(); });
@@ -430,7 +445,9 @@ async function sharedConfigDialog() {
     h('div', { class: 'checks' }, allL, tpL),
     field('Team-Passphrase', tp),
     field('Backups behalten (vor jeder Änderung, mit Datum und Uhrzeit)', backupRow),
-    h('p', { class: 'hint' }, 'Ohne Team-Passphrase bleiben gespeicherte Passwörter auf jedem Mac lokal (Schlüsselbund-verschlüsselt). '
+    h('p', { class: 'hint' }, 'Mit Team-Passphrase stehen alle gespeicherten Passwörter (der Sessions, Standard-Passwörter der Ordner und Passwörter für Makros) '
+      + 'AES-256-verschlüsselt in der Datei und auf allen Rechnern mit derselben Passphrase zur Verfügung. '
+      + 'Ohne Team-Passphrase bleiben sie auf jedem Rechner lokal (Schlüsselbund-verschlüsselt). '
       + 'Fenstergröße, Seitenleiste, Standard-Shell und Download-Ordner bleiben immer lokal.'),
     err);
 

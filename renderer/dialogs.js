@@ -251,8 +251,9 @@ function macroPwBlock(cfg) {
   const block = h('div', { class: 'macro-pw-block', 'data-macro-pw': '' }, h('hr'),
     field('Passwörter für Makros', h('div', null, rows, add),
       hasMain
-        ? 'Das gespeicherte Passwort oben steht in Makros dieser Session als {{Passwort}} zur Verfügung, weitere Passwörter hier unter eigenem Namen, z. B. {{Enable}}. Sie werden beim Start nicht abgefragt. Verschlüsselt nur auf diesem Rechner gespeichert.'
-        : 'In Makros dieser Session als {{Name}} verwendbar, z. B. {{Passwort}} für den Login an der Konsole. Sie werden beim Start nicht abgefragt. Verschlüsselt nur auf diesem Rechner gespeichert.'));
+        ? 'Das gespeicherte Passwort oben steht in Makros dieser Session als {{Passwort}} zur Verfügung, weitere Passwörter hier unter eigenem Namen, z. B. {{Enable}}. Sie werden beim Start nicht abgefragt.'
+        : 'In Makros dieser Session als {{Name}} verwendbar, z. B. {{Passwort}} für den Login an der Konsole. Sie werden beim Start nicht abgefragt.'),
+    h('p', { class: 'hint' }, pwStorageHint()));
   block._macroPw = list;
   return block;
 }
@@ -323,7 +324,7 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
         field('Benutzer', inp('username', cfg.username, { placeholder: 'optional' }))),
       h('div', { class: 'grid2' },
         field('Passwort', inp('password', cfg.password, { type: 'password', placeholder: cfg.passwordLocked ? 'gesperrt – neu eingeben' : fpwPh('optional – wird beim Login-Prompt automatisch eingegeben'), 'data-ph': cfg.passwordLocked ? '' : 'optional – wird beim Login-Prompt automatisch eingegeben' }),
-          cfg.passwordLocked ? 'Das gespeicherte Passwort konnte nicht entschlüsselt werden (' + (IS_WIN ? 'anderes Windows-Benutzerkonto?' : 'Zugriff auf den Schlüsselbund verweigert?') + '). Es bleibt erhalten; neu eingeben ersetzt es.' : (IS_WIN ? 'Wird verschlüsselt im Windows-Benutzerkonto gespeichert (DPAPI).' : 'Wird verschlüsselt gespeichert (macOS-Schlüsselbund). Für Schlüssel-Passphrasen die Schlüsselbund-Option unten nutzen.')),
+          cfg.passwordLocked ? 'Das gespeicherte Passwort konnte nicht entschlüsselt werden (' + (IS_WIN ? 'anderes Windows-Benutzerkonto?' : 'Zugriff auf den Schlüsselbund verweigert?') + '). Es bleibt erhalten; neu eingeben ersetzt es.' : teamPwShared() ? pwStorageHint() : (IS_WIN ? 'Wird verschlüsselt im Windows-Benutzerkonto gespeichert (DPAPI).' : 'Wird verschlüsselt gespeichert (macOS-Schlüsselbund). Für Schlüssel-Passphrasen die Schlüsselbund-Option unten nutzen.')),
         h('span')),
       h('div', { class: 'grid2' },
         field('Schlüsseldatei', h('span', { class: 'with-btn' }, idInput,
@@ -364,7 +365,7 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
       h('div', { class: 'checks' },
         chk('autoLogin', cfg.autoLogin ?? !!(cfg.password || cfg.passwordEnc), 'Auto-Login bei „login:“/„Password:“-Prompt (wird bei Eingabe eines Passworts automatisch aktiviert)'),
         chk('rawMode', cfg.rawMode, 'Raw-TCP (keine Telnet-Verhandlung, z.B. Konsolenserver-Ports)')),
-      h('p', { class: 'hint' }, IS_WIN ? 'Passwörter werden verschlüsselt (Windows-Datenschutz-API) abgelegt.' : 'Passwörter werden verschlüsselt im macOS-Schlüsselbund-Speicher abgelegt.'));
+      h('p', { class: 'hint' }, teamPwShared() ? pwStorageHint() : IS_WIN ? 'Passwörter werden verschlüsselt (Windows-Datenschutz-API) abgelegt.' : 'Passwörter werden verschlüsselt im macOS-Schlüsselbund-Speicher abgelegt.'));
     } else if (type === 'serial') {
       const portSel = h('select', { name: 'path' });
       const refresh = async () => {

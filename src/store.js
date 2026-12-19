@@ -143,58 +143,204 @@ const insideFolder = (value, root) => {
   const folder = cleanFolder(value);
   return folder === root || folder.startsWith(root + '/');
 };
-function getFolderPasswords() {
+function localFolderPasswords() {
   const out = {};
   for (const [f, v] of Object.entries(readJson(FOLDER_PW_FILE, {}))) { try { out[f] = decLocal(v); } catch (_) {} }
   return out;
 }
-function saveFolderPasswords(map) {
+let folderView = null; // Stand, den das Fenster zuletzt geladen hat (Speichern übernimmt nur die eigenen Änderungen)
+/** Ordner-Passwörter: lokal, bei Team-Passphrase zusätzlich aus dem Passwortfach der Netzwerk-Konfiguration (hat Vorrang) */
+function getFolderPasswords({ trackView = false } = {}) {
+  const out = localFolderPasswords();
+  const sec = teamSecretsNow();
+  if (sec) {
+    const tomb = tombOf(sec);
+    for (const f of Object.keys(out)) if (tomb[FOLDER_KEY + f] && sec[FOLDER_KEY + f] === undefined) delete out[f];
+    for (const [k, v] of Object.entries(sec)) if (k.startsWith(FOLDER_KEY) && typeof v === 'string' && v) out[k.slice(FOLDER_KEY.length)] = v;
+  }
+  if (trackView) folderView = { ...out };
+  return out;
+}
+async function saveFolderPasswords(map, { fromView = false } = {}) {
+  const next = {};
+  for (const [f, pw] of Object.entries(map || {})) if (f && typeof pw === 'string' && pw) next[f] = pw;
+  // Fenster: nur eigene Änderungen gegenüber dem geladenen Stand (Änderungen anderer Rechner bleiben erhalten)
+  const base = (fromView && folderView) || getFolderPasswords();
+  const set = {}, del = [];
+  for (const [f, pw] of Object.entries(next)) if (base[f] !== pw) set[f] = pw;
+  for (const f of Object.keys(base)) if (!(f in next)) del.push(f);
+  // lokal: nicht entschlüsselbare Einträge (z.B. anderer Benutzer) bleiben, sofern nicht ausdrücklich gesetzt/gelöscht
   const raw = readJson(FOLDER_PW_FILE, {});
-  const out = {};
-  // nicht entschlüsselbare Einträge (z.B. anderer Benutzer) unverändert behalten, sofern nicht ausdrücklich gesetzt/gelöscht
-  for (const [f, v] of Object.entries(raw)) { try { decLocal(v); } catch (_) { if (!(f in (map || {}))) out[f] = v; } }
-  for (const [f, pw] of Object.entries(map || {})) if (f && typeof pw === 'string' && pw) out[f] = encLocal(pw);
-  writeJson(FOLDER_PW_FILE, out);
-  return { ok: true, count: Object.keys(out).length };
+  for (const [f, pw] of Object.entries(set)) raw[f] = encLocal(pw);
+  for (const f of del) delete raw[f];
+  writeJson(FOLDER_PW_FILE, raw);
+  folderView = { ...next };
+  const tset = {};
+  for (const [f, pw] of Object.entries(set)) tset[FOLDER_KEY + f] = pw;
+  const r = await commitSecrets(tset, del.map(f => FOLDER_KEY + f));
+  return { ok: !r || r.ok, pending: !!(r && r.pending), error: (r && r.error) || '', count: Object.keys(raw).length };
 }
 
 // ---------- Weitere Passwörter einer Session (für Makros, {{Name}}) ----------
-// Je Session-ID eine Liste { name, password }. Nur lokal und verschlüsselt (Schlüsselbund bzw. DPAPI) wie die
-// Ordner-Passwörter – wird nicht über den Netzordner verteilt.
+// Je Session-ID eine Liste { name, password }. Lokal verschlüsselt (Schlüsselbund bzw. DPAPI); mit Team-Passphrase
+// zusätzlich im Passwortfach der Netzwerk-Konfiguration („sessionpw:<ID>“, hat Vorrang).
 const SESSION_PW_FILE = 'session-passwords.json';
 const validPwName = (n) => typeof n === 'string' && n.trim() && !/[{}]/.test(n) && n.length <= 64;
-function getSessionPasswords() {
+function decodePwList(list) {
+  const items = [];
+  for (const x of Array.isArray(list) ? list : []) {
+    if (!x || !validPwName(x.name)) continue;
+    try { items.push({ name: x.name, password: decLocal(x.value) }); } catch (_) { items.push({ name: x.name, password: '', locked: true }); }
+  }
+  return items;
+}
+function localSessionPasswords() {
   const out = {};
-  for (const [id, list] of Object.entries(readJson(SESSION_PW_FILE, {}))) {
-    if (!Array.isArray(list)) continue;
-    const items = [];
-    for (const x of list) {
-      if (!x || !validPwName(x.name)) continue;
-      try { items.push({ name: x.name, password: decLocal(x.value) }); } catch (_) { items.push({ name: x.name, password: '', locked: true }); }
-    }
-    if (items.length) out[id] = items;
+  for (const [id, list] of Object.entries(readJson(SESSION_PW_FILE, {}))) { const items = decodePwList(list); if (items.length) out[id] = items; }
+  return out;
+}
+const plainPwList = (v) => (Array.isArray(v) ? v.filter(x => x && validPwName(x.name) && typeof x.password === 'string' && x.password).map(x => ({ name: x.name.trim(), password: x.password })) : []);
+let spwView = null;
+function getSessionPasswords({ trackView = false } = {}) {
+  const out = localSessionPasswords();
+  const sec = teamSecretsNow();
+  if (sec) {
+    const tomb = tombOf(sec);
+    for (const id of Object.keys(out)) if (tomb[SPW_KEY + id] && sec[SPW_KEY + id] === undefined) delete out[id];
+    for (const [k, v] of Object.entries(sec)) if (k.startsWith(SPW_KEY)) { const l = plainPwList(v); if (l.length) out[k.slice(SPW_KEY.length)] = l; }
+  }
+  if (trackView) spwView = clone(out);
+  return out;
+}
+function normPwList(list) {
+  const out = []; const seen = new Set();
+  for (const x of Array.isArray(list) ? list : []) {
+    if (!x || !validPwName(x.name)) continue;
+    const name = x.name.trim();
+    if (seen.has(name)) continue;
+    const password = typeof x.password === 'string' ? x.password : '';
+    if (!password && !x.locked) continue;
+    seen.add(name);
+    out.push(password ? { name, password } : { name, password: '', locked: true });
   }
   return out;
 }
-function saveSessionPasswords(map) {
+async function saveSessionPasswords(map, { fromView = false } = {}) {
+  map = map && typeof map === 'object' ? map : {};
+  const base = (fromView && spwView) || getSessionPasswords();
   const raw = readJson(SESSION_PW_FILE, {});
-  const out = {};
-  for (const [id, list] of Object.entries(map || {})) {
-    if (!id || !Array.isArray(list)) continue;
+  const sec = teamSecretsNow();
+  const tset = {}, tdel = [];
+  const next = {};
+  for (const id of new Set([...Object.keys(base), ...Object.keys(map)])) {
+    if (!id) continue;
+    const n = normPwList(map[id]);
+    if (n.length) next[id] = n;
+    if (eq(n, normPwList(base[id]))) continue; // unverändert
+    // lokal: nicht entschlüsselbar und nicht neu eingegeben → alten Eintrag behalten
     const old = Array.isArray(raw[id]) ? raw[id] : [];
     const items = [];
-    const seen = new Set();
-    for (const x of list) {
-      if (!x || !validPwName(x.name) || seen.has(x.name.trim())) continue;
-      const name = x.name.trim();
-      // nicht entschlüsselbar (z. B. Schlüsselbund-Zugriff verweigert) und nicht neu eingegeben → unverändert behalten
-      if (x.locked && !x.password) { const o = old.find(y => y && y.name === name); if (o) { items.push(o); seen.add(name); } continue; }
-      if (typeof x.password === 'string' && x.password) { items.push({ name, value: encLocal(x.password) }); seen.add(name); }
+    for (const x of n) {
+      if (x.locked) { const o = old.find(y => y && y.name === x.name); if (o) items.push(o); }
+      else items.push({ name: x.name, value: encLocal(x.password) });
     }
-    if (items.length) out[id] = items;
+    if (items.length) raw[id] = items; else delete raw[id];
+    if (sec) {
+      const netOld = plainPwList(sec[SPW_KEY + id]);
+      const l = n.map(x => (x.locked ? netOld.find(y => y.name === x.name) : x)).filter(Boolean);
+      if (l.length) tset[SPW_KEY + id] = l; else if (sec[SPW_KEY + id] !== undefined) tdel.push(SPW_KEY + id);
+    }
   }
-  writeJson(SESSION_PW_FILE, out);
-  return { ok: true, count: Object.keys(out).length };
+  writeJson(SESSION_PW_FILE, raw);
+  spwView = clone(next);
+  const r = await commitSecrets(tset, tdel);
+  return { ok: !r || r.ok, pending: !!(r && r.pending), error: (r && r.error) || '', count: Object.keys(raw).length };
+}
+
+// ---------- Alle Passwörter im Passwortfach der Netzwerk-Konfiguration (Team-Passphrase) ----------
+// secrets (in der Datei AES-256-GCM-verschlüsselt mit der Team-Passphrase):
+//   <Session-ID>            Passwort der Session
+//   folder:<Ordnerpfad>     Standard-Passwort des Ordners
+//   sessionpw:<Session-ID>  weitere Passwörter der Session für Makros [{ name, password }]
+//   ~deleted                Löschvermerke { Schlüssel: Zeitpunkt }, damit andere Rechner ihre lokale Kopie auch löschen
+// Die lokalen Dateien (passwords.json, folder-passwords.json, session-passwords.json) werden bei jeder Änderung im
+// Netzordner nachgeführt. Lokale Einträge, die im Fach fehlen und keinen Löschvermerk haben (noch nie geteilt oder von
+// einer älteren Version beim Speichern entfernt), werden wieder hochgeladen.
+const FOLDER_KEY = 'folder:';
+const SPW_KEY = 'sessionpw:';
+const TOMB = '~deleted';
+const TOMB_DAYS = 365;
+const isSpecialKey = (k) => k === TOMB || k.startsWith(FOLDER_KEY) || k.startsWith(SPW_KEY);
+const teamOn = () => !!(active() && shared.teamSecrets && shared.local.secrets && typeof shared.local.secrets === 'object');
+const teamSecretsNow = () => (teamOn() ? shared.local.secrets : null);
+const tombOf = (sec) => (sec && sec[TOMB] && typeof sec[TOMB] === 'object' && !Array.isArray(sec[TOMB]) ? sec[TOMB] : {});
+/** set = { Schlüssel: Wert }, del = [Schlüssel] → neues Passwortfach (Löschungen mit Löschvermerk, alte Vermerke fallen weg) */
+function applySecretChanges(sec, set = {}, del = []) {
+  const out = { ...(sec || {}) };
+  const tomb = { ...tombOf(sec) };
+  const now = Date.now();
+  for (const [k, v] of Object.entries(set)) { out[k] = v; delete tomb[k]; }
+  for (const k of del) { delete out[k]; tomb[k] = now; }
+  for (const [k, t] of Object.entries(tomb)) if (!(Number(t) > now - TOMB_DAYS * 864e5)) delete tomb[k];
+  if (Object.keys(tomb).length) out[TOMB] = tomb; else delete out[TOMB];
+  return out;
+}
+async function commitSecrets(set = {}, del = []) {
+  if (!teamOn() || (!Object.keys(set).length && !del.length)) return null;
+  const r = await shared.commit({ ...shared.local, secrets: applySecretChanges(shared.local.secrets, set, del) });
+  return r;
+}
+/** Netzordner → lokale Kopien (neue/geänderte Werte schreiben, Einträge mit Löschvermerk entfernen) */
+function mirrorTeamSecrets() {
+  if (!teamOn()) return;
+  const sec = shared.local.secrets;
+  const tomb = tombOf(sec);
+  const ids = new Set(shared.local.sessions.map(s => s.id));
+  const pw = readJson('passwords.json', {});
+  let ch = false;
+  for (const id of ids) {
+    const v = sec[id];
+    if (typeof v === 'string' && v) {
+      let cur = null;
+      try { if (pw[id]) cur = dec({ ...pw[id] }).password; } catch (_) {}
+      if (cur !== v) { pw[id] = enc(v); ch = true; }
+    } else if (tomb[id] && pw[id]) { delete pw[id]; ch = true; }
+  }
+  if (ch) writeJson('passwords.json', pw);
+  const fraw = readJson(FOLDER_PW_FILE, {});
+  ch = false;
+  for (const [k, v] of Object.entries(sec)) {
+    if (!k.startsWith(FOLDER_KEY) || typeof v !== 'string' || !v) continue;
+    const f = k.slice(FOLDER_KEY.length);
+    let cur = null;
+    try { cur = decLocal(fraw[f]); } catch (_) {}
+    if (cur !== v) { fraw[f] = encLocal(v); ch = true; }
+  }
+  for (const f of Object.keys(fraw)) if (tomb[FOLDER_KEY + f] && sec[FOLDER_KEY + f] === undefined) { delete fraw[f]; ch = true; }
+  if (ch) writeJson(FOLDER_PW_FILE, fraw);
+  const sraw = readJson(SESSION_PW_FILE, {});
+  ch = false;
+  for (const [k, v] of Object.entries(sec)) {
+    if (!k.startsWith(SPW_KEY)) continue;
+    const id = k.slice(SPW_KEY.length);
+    const l = plainPwList(v);
+    if (!l.length) continue;
+    const cur = decodePwList(sraw[id]).map(x => ({ name: x.name, password: x.password }));
+    if (!eq(cur, l)) { sraw[id] = l.map(x => ({ name: x.name, value: encLocal(x.password) })); ch = true; }
+  }
+  for (const id of Object.keys(sraw)) if (sec[SPW_KEY + id] === undefined && (tomb[SPW_KEY + id] || !ids.has(id))) { delete sraw[id]; ch = true; }
+  if (ch) writeJson(SESSION_PW_FILE, sraw);
+}
+let pushTimer = null;
+function schedulePush() {
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => { pushLocalPasswords().catch(() => {}); }, 400);
+  if (pushTimer.unref) pushTimer.unref();
+}
+/** Netzordner geändert → lokale Kopien nachführen, fehlende eigene Einträge wieder hochladen */
+function onSharedChanged() {
+  try { mirrorTeamSecrets(); } catch (_) {}
+  if (teamOn()) schedulePush();
 }
 
 function teamPass(ls = localSettings()) { try { return ls.sharedTeamPassEnc ? decLocal(ls.sharedTeamPassEnc) : ''; } catch (_) { return ''; } }
@@ -217,7 +363,12 @@ function getSessions({ trackView = false } = {}) {
   const pw = readJson('passwords.json', {});
   const sec = shared.local.secrets || {};
   if (trackView) { view.sessions = clone(shared.local.sessions); view.secrets = clone(shared.local.secrets); }
+  const team = teamOn();
+  const tomb = tombOf(sec);
   return shared.local.sessions.map(s => {
+    // mit Team-Passphrase gilt das Passwortfach (auf allen Rechnern derselbe Stand), die lokale Kopie nur ergänzend
+    if (team && typeof sec[s.id] === 'string' && sec[s.id]) return { ...s, password: sec[s.id] };
+    if (team && tomb[s.id]) return { ...s };
     if (pw[s.id]) { const d = dec({ ...s, ...pw[s.id] }); if (!d.passwordLocked || !sec[s.id]) return d; }
     if (sec[s.id]) return { ...s, password: sec[s.id] };
     return { ...s };
@@ -246,17 +397,25 @@ async function saveSessions(list, { fromView = false, protect = new Set() } = {}
   const b = baseFor(fromView);
   const pw = readJson('passwords.json', {});
   const team = shared.teamSecrets && b.secrets !== null;
-  const secrets = b.secrets === null ? null : { ...(b.secrets || {}) };
+  let secrets = b.secrets === null ? null : { ...(b.secrets || {}) };
   const ids = new Set(list.map(s => s.id));
+  const set = {}, del = [];
   for (const s of list) {
     if (s.password) {
       pw[s.id] = enc(s.password, protect.has(s.id));
-      if (team) secrets[s.id] = s.password;
+      if (team && secrets[s.id] !== s.password) set[s.id] = s.password;
     }
-    else if (!s.passwordLocked) { delete pw[s.id]; if (team) delete secrets[s.id]; }
+    else if (!s.passwordLocked) { delete pw[s.id]; if (team && secrets[s.id] !== undefined) del.push(s.id); } // gelöscht → Löschvermerk
   }
   for (const id of Object.keys(pw)) if (!ids.has(id)) delete pw[id];
-  if (secrets) for (const id of Object.keys(secrets)) if (!ids.has(id)) delete secrets[id];
+  if (secrets) {
+    if (team) secrets = applySecretChanges(secrets, set, del);
+    // gelöschte Sessions: Passwort und weitere Passwörter entfernen; Ordner-Passwörter und Löschvermerke bleiben
+    for (const k of Object.keys(secrets)) {
+      if (k.startsWith(SPW_KEY)) { if (!ids.has(k.slice(SPW_KEY.length))) delete secrets[k]; }
+      else if (!isSpecialKey(k) && !ids.has(k)) delete secrets[k];
+    }
+  }
   writeJson('passwords.json', pw);
   const ours = { sessions: list.map(stripPw), settings: b.settings, secrets };
   const r = await commitShared(ours, b, fromView);
@@ -281,7 +440,7 @@ async function deleteSessionFolder(folder, confirmedIds, confirmedFolders) {
   const keepSessions = sessions.filter(s => !s || !insideFolder(s.folder, root));
   const keepSettings = { ...settings, sessionFolders: folders.filter(f => !insideFolder(f, root)) };
   const removedIds = new Set(removedSessions.map(s => s.id));
-  const withoutRemovedIds = map => Object.fromEntries(Object.entries(map).filter(([id]) => !removedIds.has(id)));
+  const withoutRemovedIds = map => Object.fromEntries(Object.entries(map).filter(([id]) => !removedIds.has(id) && !(id.startsWith(SPW_KEY) && removedIds.has(id.slice(SPW_KEY.length)))));
   let result = { ok: true };
   if (network) {
     const secrets = base.secrets === null ? null : withoutRemovedIds(base.secrets || {});
@@ -302,8 +461,14 @@ async function deleteSessionFolder(folder, confirmedIds, confirmedFolders) {
     const passwords = readJson(FOLDER_PW_FILE, {});
     const keep = Object.entries(passwords).filter(([f]) => !insideFolder(f, root));
     if (keep.length !== Object.keys(passwords).length) writeJson(FOLDER_PW_FILE, Object.fromEntries(keep));
+    const sec = teamSecretsNow();
+    if (sec) await commitSecrets({}, Object.keys(sec).filter(k => k.startsWith(FOLDER_KEY) && insideFolder(k.slice(FOLDER_KEY.length), root)));
   }
-  return { ...result, folderStillExists, sessions: remaining, settings: effective, folderPasswords: getFolderPasswords() };
+  if (removedIds.size) {
+    const sp = readJson(SESSION_PW_FILE, {});
+    if (Object.keys(sp).some(id => removedIds.has(id))) writeJson(SESSION_PW_FILE, Object.fromEntries(Object.entries(sp).filter(([id]) => !removedIds.has(id))));
+  }
+  return { ...result, folderStillExists, sessions: remaining, settings: effective, folderPasswords: getFolderPasswords({ trackView: true }) };
 }
 
 // ---------- Einstellungen ----------
@@ -349,10 +514,14 @@ function initShared(notify, appVersion) {
   shared = new SharedConfig({
     localDir: dir(), appVersion, encLocal, decLocal,
     encrypt: configIO.encryptSecrets, decrypt: configIO.decryptSecrets,
-    notify: (type, payload) => notifyFn(type, payload)
+    notify: (type, payload) => { if (type === 'changed') onSharedChanged(); notifyFn(type, payload); }
   });
   const ls = localSettings();
-  if (ls.sharedDir) shared.start(ls.sharedDir, teamPass(ls)).catch(() => {});
+  if (ls.sharedDir) {
+    const p = shared.start(ls.sharedDir, teamPass(ls));
+    try { mirrorTeamSecrets(); } catch (_) {} // Stand aus dem lokalen Cache
+    p.then(() => onSharedChanged()).catch(() => {});
+  }
 }
 
 async function sharedStatus() {
@@ -373,14 +542,32 @@ function sharedPart(ls, allSettings) {
   return out;
 }
 
-/** Lokale Passwörter, die ins Team-Passwortfach gehören (nur bei gesetzter Team-Passphrase). */
+/**
+ * Lokale Passwörter, die ins Team-Passwortfach gehören (nur bei gesetzter Team-Passphrase): Session-, Ordner- und
+ * weitere Passwörter, die dort fehlen und keinen Löschvermerk haben.
+ */
 async function pushLocalPasswords() {
-  if (!active() || !shared.teamSecrets || shared.local.secrets === null) return;
-  const full = getSessions();
-  const sec = { ...(shared.local.secrets || {}) };
-  let n = 0;
-  for (const s of full) if (s.password && sec[s.id] !== s.password) { sec[s.id] = s.password; n++; }
-  if (n) await shared.commit({ ...shared.local, secrets: sec });
+  if (!teamOn()) return;
+  const sec = shared.local.secrets;
+  const tomb = tombOf(sec);
+  const ids = new Set(shared.local.sessions.map(s => s.id));
+  const set = {};
+  const pw = readJson('passwords.json', {});
+  for (const id of ids) {
+    if (sec[id] !== undefined || tomb[id] || !pw[id]) continue;
+    const d = dec({ ...pw[id] });
+    if (d.password) set[id] = d.password;
+  }
+  // Ordner-Passwörter nur für Ordner, die es in der gemeinsamen Konfiguration gibt
+  const folders = [...((shared.local.settings || {}).sessionFolders || []), ...shared.local.sessions.map(s => s.folder)].filter(Boolean);
+  for (const [f, v] of Object.entries(localFolderPasswords())) {
+    if (sec[FOLDER_KEY + f] === undefined && !tomb[FOLDER_KEY + f] && folders.some(x => insideFolder(x, f))) set[FOLDER_KEY + f] = v;
+  }
+  for (const [id, list] of Object.entries(localSessionPasswords())) {
+    const l = plainPwList(list.filter(x => !x.locked));
+    if (ids.has(id) && l.length && sec[SPW_KEY + id] === undefined && !tomb[SPW_KEY + id]) set[SPW_KEY + id] = l;
+  }
+  if (Object.keys(set).length) await commitSecrets(set, []);
 }
 
 async function setBackupKeep(n) {
@@ -416,6 +603,7 @@ async function afterOptionChange(allSettings, ls) {
     for (const [k, v] of Object.entries(sharedPart(ls, true))) if (sh[k] === undefined && !ALWAYS_SHARED.includes(k)) add[k] = v;
     if (Object.keys(add).length) await shared.commit({ ...shared.local, settings: { ...sh, ...add } });
   }
+  try { mirrorTeamSecrets(); } catch (_) {}
   await pushLocalPasswords();
 }
 
@@ -442,6 +630,7 @@ async function sharedUpdate({ allSettings, teamPass: tp, backupKeep } = {}) {
 /** Trennen: aktueller gemeinsamer Stand wird als lokale Konfiguration übernommen. */
 async function sharedDisable() {
   if (!active()) return sharedStatus();
+  try { mirrorTeamSecrets(); } catch (_) {} // Ordner- und Makro-Passwörter aus dem Netzordner bleiben lokal erhalten
   const sess = getSessions();
   const eff = getSettings();
   shared.stop();

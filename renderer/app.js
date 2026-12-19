@@ -1514,9 +1514,9 @@ async function saveSessionPw(id, list) {
   for (const [k, v] of Object.entries(S.sessionPw || {})) if (ids.has(k) && k !== id) map[k] = v;
   if (id && Array.isArray(list) && list.length) map[id] = list;
   S.sessionPw = map;
-  try { await api.saveSessionPasswords(map); } catch (e) { toast(errMsg(e), 5000); }
+  try { checkSaveResult(await api.saveSessionPasswords(map)); } catch (e) { toast(errMsg(e), 5000); }
 }
-async function saveFolderPw() { try { await api.saveFolderPasswords(S.folderPw || {}); } catch (e) { toast(errMsg(e), 5000); } }
+async function saveFolderPw() { try { checkSaveResult(await api.saveFolderPasswords(S.folderPw || {})); } catch (e) { toast(errMsg(e), 5000); } }
 /** nächster Ordner (von innen nach außen) mit Standard-Passwort → { folder, password } */
 function folderPwFor(folder) {
   const n = normFolder(folder);
@@ -1555,9 +1555,9 @@ function folderPwDialog(name) {
     toast(`Standard-Passwort für „${folderLabel(name)}“ entfernt`);
   };
   openModal({ title: 'Standard-Passwort für Ordner', width: 460, body: h('div', null,
-    field(`Ordner „${folderLabel(name)}“`, input, IS_WIN ? 'Wird verschlüsselt im Windows-Benutzerkonto gespeichert (DPAPI).' : 'Wird verschlüsselt gespeichert (macOS-Schlüsselbund).'),
+    field(`Ordner „${folderLabel(name)}“`, input, pwStorageHint()),
     h('label', { class: 'check folder-pw-show' }, show, h('span', null, 'Passwort anzeigen')),
-    h('p', { class: 'hint' }, 'Gilt für alle SSH- und Telnet-Sessions in diesem Ordner und seinen Unterordnern, die kein eigenes Passwort haben. Hat ein Unterordner ein eigenes Standard-Passwort, gilt dieses. Das Passwort wird nur auf diesem Rechner gespeichert, nicht im Netzordner.'),
+    h('p', { class: 'hint' }, 'Gilt für alle SSH- und Telnet-Sessions in diesem Ordner und seinen Unterordnern, die kein eigenes Passwort haben. Hat ein Unterordner ein eigenes Standard-Passwort, gilt dieses.'),
     h('p', { class: 'hint' }, `Betrifft derzeit ${own.length} Session(s) ohne eigenes Passwort.`),
     parent ? h('p', { class: 'hint' }, `Ohne eigenes Standard-Passwort gilt das von „${folderLabel(parent.folder)}“.`) : null),
   buttons: [

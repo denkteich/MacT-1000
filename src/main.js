@@ -528,16 +528,16 @@ ipcMain.handle('config:applyImport', async (_e, { mode = 'merge', sessions = tru
   const passwords = p.secrets && passphrase ? configIO.decryptSecrets(p.secrets, passphrase) : {};
   const res = { added: 0, updated: 0, passwords: Object.keys(passwords).length, settings: false };
   const fpw = configIO.folderSecrets(passwords);
-  if (sessions && Object.keys(fpw).length) store.saveFolderPasswords(mode === 'replace' ? fpw : { ...store.getFolderPasswords(), ...fpw });
-  res.folderPasswords = Object.keys(fpw).length;
-  // weitere Passwörter der Sessions (für Makros)
-  const spw = configIO.sessionPwSecrets(passwords);
-  if (sessions && Object.keys(spw).length) store.saveSessionPasswords(mode === 'replace' ? spw : { ...store.getSessionPasswords(), ...spw });
+  const spw = configIO.sessionPwSecrets(passwords); // weitere Passwörter der Sessions (für Makros)
   if (sessions) {
     const m = configIO.mergeSessions(store.getSessions(), p.sessions, { mode, passwords });
     await store.saveSessions(m.list);
     res.added = m.added; res.updated = m.updated;
   }
+  // nach den Sessions speichern, damit sie bei geteilten Passwörtern schon im Netzordner stehen
+  if (sessions && Object.keys(fpw).length) await store.saveFolderPasswords(mode === 'replace' ? fpw : { ...store.getFolderPasswords(), ...fpw });
+  res.folderPasswords = Object.keys(fpw).length;
+  if (sessions && Object.keys(spw).length) await store.saveSessionPasswords(mode === 'replace' ? spw : { ...store.getSessionPasswords(), ...spw });
   if (settings && p.settings) { await store.saveSettings({ ...store.getSettings(), ...p.settings }, { patch: p.settings }); res.settings = true; }
   res.ui = ui && p.ui ? p.ui : null;
   pendingImport = null;
@@ -826,10 +826,10 @@ ipcMain.on('fx:startDrag', (e, files) => {
 ipcMain.handle('store:getSessions', () => store.getSessions({ trackView: true }));
 ipcMain.handle('store:saveSessions', (_e, list) => store.saveSessions(list, { fromView: true }));
 ipcMain.handle('store:deleteSessionFolder', (_e, folder, ids, folders) => store.deleteSessionFolder(folder, ids, folders));
-ipcMain.handle('store:getFolderPasswords', () => store.getFolderPasswords());
-ipcMain.handle('store:saveFolderPasswords', (_e, map) => store.saveFolderPasswords(map));
-ipcMain.handle('store:getSessionPasswords', () => store.getSessionPasswords());
-ipcMain.handle('store:saveSessionPasswords', (_e, map) => store.saveSessionPasswords(map));
+ipcMain.handle('store:getFolderPasswords', () => store.getFolderPasswords({ trackView: true }));
+ipcMain.handle('store:saveFolderPasswords', (_e, map) => store.saveFolderPasswords(map, { fromView: true }));
+ipcMain.handle('store:getSessionPasswords', () => store.getSessionPasswords({ trackView: true }));
+ipcMain.handle('store:saveSessionPasswords', (_e, map) => store.saveSessionPasswords(map, { fromView: true }));
 ipcMain.handle('store:getSettings', () => store.getSettings({ trackView: true }));
 ipcMain.handle('store:saveSettings', async (_e, s, patch) => {
   const r = await store.saveSettings(s, { patch: patch || null, fromView: true });

@@ -23,8 +23,8 @@ The user interface is available in **English** and **German** – menus, dialogs
 ## Installation on macOS
 
 1. Unzip the matching ZIP file:
-   - `MacT-1000-1.9.19-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.19-x64-mac.zip` – Intel Macs
+   - `MacT-1000-1.9.20-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.20-x64-mac.zip` – Intel Macs
 2. Drag `MacT-1000.app` to `/Applications`.
 3. The app is ad-hoc signed but not notarized by Apple. Before the first start, run once in Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64-bit). Two variants:
 
 | | Installable (setup) | Portable |
 |---|---|---|
-| File | `MacT-1000-1.9.19-setup.exe` | `MacT-1000-1.9.19-portable.exe` |
+| File | `MacT-1000-1.9.20-setup.exe` | `MacT-1000-1.9.20-portable.exe` |
 | Installation | Wizard (English/German); default folder `%LOCALAPPDATA%\Programs\MacT-1000`, folder selectable; Start menu and desktop shortcut | none – copy the EXE anywhere (e.g. `C:\Tools`, USB stick) and start it |
 | Administrator rights | not required (installs for the current user only) | not required |
 | `mact1000://` links | registered during installation (former `wint1000://` links as well) | in the "External calls" window → "Set up links for this EXE" |
@@ -153,6 +153,10 @@ Menu **File → Network configuration (shared)…** or in Settings (⚙). Choose
 - **Simultaneous changes are not lost:** merging is done per session, per macro and per folder. If two computers change the same session, different fields are both kept; only for the same field does the most recently saved change win.
 - **Network drive unreachable:** MacT-1000 continues with the last known state, changes are queued locally ("Network: pending" at the bottom of the sidebar) and synchronized automatically at the next contact.
 - **Passwords:** by default stored passwords stay local on each computer (encrypted). With a **team passphrase** (enter the same on all computers) they are additionally stored AES-256-GCM-encrypted in the shared file. Computers without the passphrase do not see the passwords but do not overwrite them either.
+  - **From 1.9.20 all passwords:** besides the session passwords also the **default passwords of folders** and the **passwords for macros** (session editor → "Passwords for macros"). They are therefore available on all computers with the same team passphrase. Changes and deletions are picked up like the rest of the configuration (checked every 2 s); simultaneous changes to different passwords are merged.
+  - Each computer keeps a local copy encrypted with its keychain or DPAPI. This keeps working while the network drive is unreachable, and everything stays after disconnecting.
+  - Local passwords missing from the file are uploaded when the team passphrase is turned on – folder passwords only for folders that exist in the shared configuration.
+  - Please update all computers to 1.9.20 or newer: older versions do not know the new entries and remove them from the file when saving. 1.9.20 then uploads them again from its local copy automatically.
 - When enabling with an existing file: **Merge**, **Use file** or **Upload local configuration**. Before every change the previous version is saved with date and time in the subfolder `MacT-1000-Backups/`, e.g. `MacT-1000-config_2026-11-08_14-30-05_rev42.json`.
 - **Keep backups:** adjustable in the network configuration dialog (default **15**, `0` = no backups, max. 500). Older backups are deleted automatically. The value applies to all computers. **Show in Finder** (Windows: Explorer) opens the backup folder.
 - Restore: copy the desired backup back into the network folder as `MacT-1000-config.json` – all computers pick it up automatically.
@@ -513,7 +517,7 @@ Macros send input depending on the terminal output – e.g. login on a switch, c
 **Session passwords (from 1.9.19):** When a macro runs in a pane of a saved session, MacT-1000 fills in its passwords without asking at start:
 - `{{Password}}` (German interface: `{{Passwort}}`, both work) is the saved password of the SSH or Telnet session, otherwise the default password of its folder. Recorded macros containing `{{Password}}` therefore run without a prompt.
 - **Further passwords** are entered in the session editor under **"Passwords for macros"** with their own name, e.g. `Enable` → `{{Enable}}` in the macro. This works for SSH, Telnet, serial sessions, local shells and custom commands. Without a session password of its own (serial, local), a further password may also be called `Password`, e.g. for the console login.
-- Like the folder passwords, the further passwords are stored **encrypted on this computer only** (`session-passwords.json`, keychain or DPAPI), not in the network configuration. A configuration export with passwords contains them encrypted. Duplicating a session copies them.
+- Like the folder passwords, the further passwords are stored encrypted (`session-passwords.json`, keychain or DPAPI). With a team passphrase in the network configuration (from 1.9.20) they are additionally stored encrypted in the network folder and available on all computers. A configuration export with passwords contains them encrypted. Duplicating a session copies them.
 - Each pane only gets the passwords of its own session. If a macro runs in several panes via Multi-Input and a value is missing in one of them, it is asked for once (hidden) and used only there.
 - Anything no session provides is asked for at start as before. To be asked despite a saved password, use a different name in the macro, e.g. `{{New password}}`.
 
@@ -557,7 +561,7 @@ Sessions are not re-established in the process – SSH, Telnet and serial connec
 - **Telnet:** user + password are entered at `login:` / `Password:`; the "Auto-login" checkbox is set automatically when you type a password.
 - **Reconnect (from 1.8.5):** When reconnecting (⌘R or Ctrl+Shift+R, context menu, "Reconnect all sessions") and when duplicating, MacT-1000 always uses the currently stored password of the session – even if it was changed since the first connection or saved afterwards. The password prompt is also detected when the terminal sends control characters along with it (e.g. the Windows console); Telnet additionally recognizes `Passwort:`, `Kennwort:` and `Benutzername:`.
 - **Save after manual login:** if you log in manually with a password via SSH or Telnet, MacT-1000 shows at the top of the pane after a successful login: "Save password …?" with *Save* / *Not now* / *Never for this session*. For a Quick Connect connection the session is created with the password. If the password was asked for again directly (wrong), nothing is offered; `sudo` prompts are ignored. Can be turned off in Settings.
-- **Default password per folder (from 1.7.0):** right-click a folder → **"Set default password…"**. It applies to all SSH and Telnet sessions in this folder and all its subfolders that have no password of their own – handy if e.g. all switches of a site share one password. If a subfolder has its own default password, that one applies (the nearest folder wins). A session's own password always takes precedence. Folders with a default password show the marker **PW** in the list; the session dialog shows "empty = default password of folder …" in the empty password field. It is stored encrypted like session passwords (macOS Keychain or Windows DPAPI), moves along when the folder is renamed or moved and is removed when the folder is deleted. The file browser uses it as well. It stays on the respective computer and is not distributed via the network folder; it is included in a configuration export with passwords. To change or remove it: right-click again → "Change default password…".
+- **Default password per folder (from 1.7.0):** right-click a folder → **"Set default password…"**. It applies to all SSH and Telnet sessions in this folder and all its subfolders that have no password of their own – handy if e.g. all switches of a site share one password. If a subfolder has its own default password, that one applies (the nearest folder wins). A session's own password always takes precedence. Folders with a default password show the marker **PW** in the list; the session dialog shows "empty = default password of folder …" in the empty password field. It is stored encrypted like session passwords (macOS Keychain or Windows DPAPI), moves along when the folder is renamed or moved and is removed when the folder is deleted. The file browser uses it as well. With a team passphrase in the network configuration (from 1.9.20) it is stored encrypted in the network folder and available on all computers, otherwise it stays on the respective computer; it is included in a configuration export with passwords. To change or remove it: right-click again → "Change default password…".
 - **Keychain access (macOS):** since the app is not signed with an Apple Developer ID, after an update macOS may ask "MacT-1000 wants to access key "MacT-1000 Safe Storage"" – confirm with your Mac password and **Always Allow**. If access is denied, the passwords stay stored encrypted; the session shows "locked" and the password can be entered again.
 
 ## Log terminal output per pane
