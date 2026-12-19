@@ -22,6 +22,7 @@ function openModal({ title, body, buttons, width = 560, onClose, enterConfirms =
     footer.appendChild(h('button', { class: 'btn ' + (b.cls || ''), onclick: async () => { const r = await b.click(close); if (r !== false && b.closes !== false) close(r); } }, b.label));
   }
   function onKey(e) {
+    if (root.lastElementChild !== backdrop) return; // darüber liegt ein weiterer Dialog (z. B. Makro aus dem Session-Editor)
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
     if (e.key === 'Enter' && e.repeat) return;
     if (e.key === 'Enter' && enterConfirms && !(e.target.tagName === 'BUTTON' && box.contains(e.target) && !e.target.classList.contains('primary'))) {
@@ -138,6 +139,86 @@ async function paneLogDialog(pane, id) {
     });
     name.focus();
   });
+}
+
+/**
+ * Banner vor dem Login bestätigen (SSH, Telnet, seriell): Die Session bekommt ein Banner-Makro (bannerMacroId),
+ * das nach jedem Verbinden läuft. Auswahl: Vorgabe (Palo Alto), vorhandene Banner-Makros (eigene, aufgezeichnete),
+ * manuell (Abfrage + Antwort → neues Makro beim Speichern) oder „beim ersten Verbinden aufzeichnen“ (bannerRecord).
+ * Das Makro steht unter Makros und lässt sich hier mit „Makro bearbeiten…“ ändern (macros.js).
+ */
+function bannerBlock(cfg) {
+  const prompt = inp('bannerPrompt', cfg.bannerPrompt ?? cfg.banner?.prompt ?? '', { placeholder: 'Text der Abfrage, z.B. … (yes/no) :' });
+  const answer = inp('bannerAnswer', cfg.bannerAnswer ?? cfg.banner?.answer ?? '', { placeholder: 'z.B. yes' });
+  const short = (x) => (x.length > 90 ? x.slice(0, 89) + '…' : x);
+  const presetSel = h('select', { name: 'bannerChoice', 'data-banner-preset': '' });
+  const editBtn = h('button', { class: 'btn small', type: 'button', 'data-banner-edit': '' }, 'Makro bearbeiten…');
+  const detail = h('div', { class: 'grid2' }, field('Abfrage', prompt), field('Antwort (wird mit Enter gesendet)', answer));
+  const info = h('p', { class: 'hint banner-info' });
+  let choices = [];
+  const fill = (value) => {
+    choices = bannerChoices();
+    // gewähltes Makro auch anbieten, wenn es nicht (mehr) als Banner-Makro markiert ist
+    const extra = String(value || '').startsWith('mac:') && !choices.some(c => c.value === value) && findMacro(value.slice(4));
+    if (extra) choices.push({ value, label: `${extra.name}: ${bannerMacroSummary(extra)}`, macro: extra });
+    presetSel.textContent = '';
+    presetSel.append(h('option', { value: '' }, '– keine –'),
+      ...choices.map(c => h('option', { value: c.value }, short(c.label))),
+      h('option', { value: 'manual' }, 'Manuell eingeben…'),
+      h('option', { value: 'record' }, 'Beim ersten Verbinden aufzeichnen…'));
+    presetSel.value = [...presetSel.options].some(o => o.value === value) ? value : '';
+  };
+  const choice = () => choices.find(c => c.value === presetSel.value) || null;
+  const show = () => {
+    const v = presetSel.value, c = choice();
+    detail.hidden = v !== 'manual';
+    editBtn.hidden = v === '' || v === 'record';
+    info.hidden = v === '' || v === 'manual';
+    if (v === 'record') info.textContent = tx('Beim nächsten Verbinden startet die Aufzeichnung. Beantworte die Abfrage wie gewohnt und beende die Aufzeichnung mit ⇧⌘R oder einem Klick auf „● Aufnahme“. Das Makro wird danach in dieser Session hinterlegt.');
+    else if (c && c.macro) {
+      const n = S.sessions.filter(x => x.bannerMacroId === c.macro.id && x.id !== cfg.id).length;
+      info.textContent = tx('Makro „{}“').replace('{}', c.macro.name) + ' · ' + (c.macro.steps || []).length + ' ' + tx('Schritte') + (n ? ' · ' + tx('auch in {} weiteren Session(s) verwendet').replace('{}', n) : '');
+    } else if (c && c.preset) info.textContent = tx('Vorgabe – beim Speichern wird daraus das Makro „{}“.').replace('{}', bannerName(c.preset.name));
+  };
+  // Abfrage/Antwort einer Vorgabe bzw. eines einfachen Banner-Makros zuordnen
+  const matchManual = () => {
+    if (!prompt.value.trim()) return;
+    const k = bannerKey({ prompt: prompt.value, answer: answer.value });
+    const c = choices.find(x => { const sp = x.macro ? bannerSpecOf(x.macro) : x.preset; return sp && bannerKey(sp) === k; });
+    if (c) { presetSel.value = c.value; show(); }
+  };
+  let initial = cfg.bannerChoice;
+  if (initial === undefined) {
+    if (cfg.bannerRecord) initial = 'record';
+    else if (cfg.bannerMacroId) initial = 'mac:' + cfg.bannerMacroId;
+    else if (cfg.banner && cfg.banner.prompt) initial = 'manual';
+    else initial = '';
+  }
+  fill(initial);
+  if (initial === 'manual') matchManual();
+  presetSel.addEventListener('change', () => { show(); if (presetSel.value === 'manual') prompt.focus(); });
+  answer.addEventListener('change', matchManual);
+  prompt.addEventListener('change', matchManual);
+  // Makro im Session-Editor bearbeiten (Vorgabe/manuell wird dafür zuerst als Makro angelegt)
+  editBtn.addEventListener('click', async () => {
+    const v = presetSel.value, c = choice();
+    let id = c && c.macro ? c.macro.id : null;
+    if (!id && c && c.preset) id = await ensureBannerMacro({ ...c.preset, preset: c.preset.key }, bannerName(c.preset.name));
+    if (!id && v === 'manual') {
+      if (!prompt.value.trim()) { toast('Bitte zuerst die Abfrage eintragen'); prompt.focus(); return; }
+      const title = sessionTitle({ ...cfg, ...readForm(presetSel.closest('.session-form') || document) });
+      id = await ensureBannerMacro({ prompt: prompt.value.trim(), answer: answer.value }, bannerName(title));
+    }
+    const m = id && findMacro(id);
+    if (!m) return;
+    fill('mac:' + id); show();
+    macroEditor(m, { onSaved: (saved) => { if (saved) { fill('mac:' + saved.id); show(); } } });
+  });
+  show();
+  return h('div', { class: 'banner-block' }, h('hr'),
+    field('Banner vor dem Login bestätigen', h('div', { class: 'banner-row' }, presetSel, editBtn),
+      'Ein Makro beantwortet die Abfrage nach jedem Verbinden. Es steht auch unter Makros. Manuelle Einträge und Aufzeichnungen werden danach als weitere Vorgabe angeboten.'),
+    info, detail);
 }
 
 const SERIAL_PROFILES = [
@@ -296,6 +377,9 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
         field('Benutzer', inp('username', cfg.username, { placeholder: 'optional' })),
         field('Domäne', inp('domain', cfg.domain, { placeholder: 'optional' })),
         field('Auflösung', sel('resolution', cfg.resolution || 'dynamic', [['dynamic', 'Dynamisch (Fenster)'], ['fullscreen', 'Vollbild'], '1280x800', '1600x1000', '1920x1080', '2560x1440']))),
+      field('Passwort', inp('password', cfg.password, { type: 'password', placeholder: cfg.passwordLocked ? 'gesperrt – neu eingeben' : 'optional' }),
+        IS_WIN ? 'Wird verschlüsselt im Windows-Benutzerkonto gespeichert (DPAPI). Marvin Mode: Anmeldung ohne Abfrage im Pane. Extern: wird vor dem Start für mstsc in der Windows-Anmeldeinformationsverwaltung hinterlegt (TERMSRV/Host).'
+          : 'Wird verschlüsselt gespeichert (macOS-Schlüsselbund) und bei FreeRDP automatisch eingegeben. Die Windows App verwaltet Passwörter selbst.'),
       field('RD-Gateway', inp('gateway', cfg.gateway, { placeholder: 'optional, gateway.firma.de' })),
       h('div', { class: 'checks' },
         chk('clipboard', cfg.clipboard !== false, 'Zwischenablage teilen'),
@@ -306,7 +390,7 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
         chk('adminSession', cfg.adminSession, 'Admin-/Konsolensitzung')),
       h('p', { class: 'hint' }, clients.length
         ? 'Gefundene Clients: ' + clients.map(c => c.name).join(', ') + '. ' + (IS_WIN && S.settings.rdpMode === 'internal'
-          ? 'Marvin Mode: Die RDP-Sitzung (mstsc) wird in das Pane eingebettet.'
+          ? 'Marvin Mode: Die RDP-Sitzung läuft im Pane, ihre Auflösung folgt der Pane-Größe.'
           : 'Die RDP-Sitzung öffnet ein eigenes Fenster; das Pane zeigt Status und Log. Einbetten: Einstellungen → RDP-Verbindung (Marvin Mode).')
         : (IS_WIN ? 'mstsc.exe nicht gefunden.' : 'Kein RDP-Client gefunden. Installiere „Windows App“ (Mac App Store) oder FreeRDP (brew install freerdp).')));
     } else if (type === 'share') {
@@ -321,6 +405,7 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
     } else if (type === 'command') {
       specific.append(field('Befehl', inp('command', cfg.command, { placeholder: 'z.B. mosh user@host  oder  docker exec -it web sh', autofocus: true })));
     }
+    if (['ssh', 'telnet', 'serial'].includes(type)) specific.append(bannerBlock(cfg));
   }
   typeSel.addEventListener('change', () => { Object.assign(cfg, readForm(specific)); cfg.type = typeSel.value; delete cfg.port; renderSpecific(cfg.type); });
   await renderSpecific(cfg.type);
@@ -331,11 +416,20 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
   });
   body.addEventListener('change', (e) => { if (e.target.name === 'autoLogin') e.target.dataset.touched = '1'; });
 
-  const collect = () => {
+  const collect = (saving) => {
     const f = readForm(body);
     const out = { ...cfg, ...f };
+    // Banner-Makro (nur SSH, Telnet, seriell); Vorgabe/manuell wird beim Speichern zum Makro (submit)
+    const bc = String(f.bannerChoice || '');
+    delete out.bannerPrompt; delete out.bannerAnswer; delete out.bannerChoice; delete out.banner; delete out.bannerMacroId; delete out.bannerRecord;
+    if (BANNER_TYPES.includes(out.type)) {
+      if (bc.startsWith('mac:')) out.bannerMacroId = bc.slice(4);
+      else if (bc === 'record') out.bannerRecord = true;
+      else if (bc.startsWith('preset:')) { const p = BANNER_PRESETS.find(x => x.key === bc.slice(7)); if (p) out.banner = { prompt: p.prompt, answer: p.answer, enter: true, preset: p.key }; }
+      else if (bc === 'manual' && String(f.bannerPrompt || '').trim()) out.banner = { prompt: String(f.bannerPrompt).trim(), answer: String(f.bannerAnswer || ''), enter: true };
+    }
     if (f.password) { delete out.passwordEnc; delete out.passwordLocked; }
-    else { delete out.password; if (!out.passwordLocked || !['ssh', 'telnet'].includes(out.type)) { delete out.passwordEnc; delete out.passwordLocked; } }
+    else { delete out.password; if (!out.passwordLocked || !['ssh', 'telnet', 'rdp'].includes(out.type)) { delete out.passwordEnc; delete out.passwordLocked; } }
     if (out.type === 'ssh') {
       out.forwards = String(f.forwardsText || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
         const m = l.match(/^([LRD])\s+(.+)$/i);
@@ -356,13 +450,25 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
     if (c.type === 'command' && !c.command) { toast('Bitte einen Befehl angeben'); return false; }
     return true;
   };
+  // Speichern: Banner-Vorgabe bzw. manuelle Abfrage als Makro anlegen (gleiches vorhandenes wird wiederverwendet);
+  // nur Verbinden: Angabe bleibt an der Verbindung (cfg.banner) und läuft als vorläufiges Makro
+  const submit = async (save, connect) => {
+    const c = collect(save);
+    if (!validate(c)) return false;
+    if (save && c.banner) {
+      const p = c.banner.preset && BANNER_PRESETS.find(x => x.key === c.banner.preset);
+      c.bannerMacroId = await ensureBannerMacro(c.banner, bannerName(p ? p.name : sessionTitle(c)));
+      delete c.banner;
+    }
+    onSubmit({ cfg: c, save, connect });
+  };
   const buttons = [{ label: 'Abbrechen', click: () => {} }];
   if (mode === 'edit') {
-    buttons.push({ label: 'Speichern', cls: 'primary', click: () => { const c = collect(); if (!validate(c)) return false; onSubmit({ cfg: c, save: true, connect: false }); } });
+    buttons.push({ label: 'Speichern', cls: 'primary', click: () => submit(true, false) });
   } else {
-    buttons.push({ label: 'Speichern', click: () => { const c = collect(); if (!validate(c)) return false; onSubmit({ cfg: c, save: true, connect: false }); } });
-    buttons.push({ label: 'Speichern & Verbinden', click: () => { const c = collect(); if (!validate(c)) return false; onSubmit({ cfg: c, save: true, connect: true }); } });
-    buttons.push({ label: 'Verbinden', cls: 'primary', click: () => { const c = collect(); if (!validate(c)) return false; onSubmit({ cfg: c, save: false, connect: true }); } });
+    buttons.push({ label: 'Speichern', click: () => submit(true, false) });
+    buttons.push({ label: 'Speichern & Verbinden', click: () => submit(true, true) });
+    buttons.push({ label: 'Verbinden', cls: 'primary', click: () => submit(false, true) });
   }
   openModal({ title: mode === 'edit' ? 'Session bearbeiten' : 'Neue Session', body, buttons, width: 640 });
 }
@@ -472,6 +578,9 @@ function settingsDialog(settings, onSave) {
     h('div', { class: 'grid2', style: { marginTop: '6px' } },
       h('button', { class: 'btn small', type: 'button', onclick: () => { m.close(); runCommand('importCsv'); } }, 'Sessions aus CSV importieren…'),
       h('button', { class: 'btn small', type: 'button', onclick: () => { m.close(); runCommand('importSessionExport'); } }, 'Sitzungsexport importieren…')),
+    h('div', { class: 'grid2', style: { marginTop: '6px' } },
+      h('button', { class: 'btn small', type: 'button', onclick: () => { m.close(); runCommand('importConnections'); } }, 'mRemoteNG / RDP-Dateien importieren…'),
+      h('span')),
     h('div', { class: 'grid2', style: { marginTop: '6px' } },
       h('button', { class: 'btn small', type: 'button', onclick: () => { m.close(); runCommand('configVersion'); } }, 'Version und Updates prüfen…'),
       h('span', { class: 'hint', style: { alignSelf: 'center' } }, typeof VERSION !== 'undefined' && VERSION.info ? configVersionShort(VERSION.info) : '')));

@@ -23,8 +23,8 @@ Die Oberfläche gibt es auf **Deutsch** und **Englisch** – Menüs, Dialoge, Hi
 ## Installation unter macOS
 
 1. Passende ZIP-Datei entpacken:
-   - `MacT-1000-1.9.10-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.10-x64-mac.zip` – Intel-Macs
+   - `MacT-1000-1.9.17-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.17-x64-mac.zip` – Intel-Macs
 2. `MacT-1000.app` nach `/Programme` ziehen.
 3. Die App ist ad-hoc signiert, aber nicht von Apple notarisiert. Beim ersten Start daher einmalig im Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64 Bit). Zwei Varianten:
 
 | | Installierbar (Setup) | Portable |
 |---|---|---|
-| Datei | `MacT-1000-1.9.10-setup.exe` | `MacT-1000-1.9.10-portable.exe` |
+| Datei | `MacT-1000-1.9.17-setup.exe` | `MacT-1000-1.9.17-portable.exe` |
 | Installation | Assistent (Deutsch/Englisch); Standardordner `%LOCALAPPDATA%\Programs\MacT-1000`, Ordner wählbar; Startmenü- und Desktop-Verknüpfung | keine – EXE an einen beliebigen Ort kopieren (z. B. `C:\Tools`, USB-Stick) und starten |
 | Administratorrechte | nicht nötig (Installation nur für das eigene Benutzerkonto) | nicht nötig |
 | `mact1000://`-Links | werden bei der Installation eingerichtet (frühere `wint1000://`-Links ebenfalls) | im Fenster „Aufruf von außen“ → „Links für diese EXE einrichten“ |
@@ -82,10 +82,10 @@ Funktionen und Oberfläche sind dieselben wie unter macOS. Unterschiede:
 | Update | Prüft beim Start und alle 6 Stunden das neueste Release auf GitHub, fragt vorher: jetzt installieren (Windows: herunterladen), später erinnern oder Version überspringen; macOS und die Windows-Setup-Version laden dann (SHA-256 geprüft), installieren nach Rückfrage und starten neu; die portable EXE startet nur den Download im Browser |
 | Telnet | Eigene Implementierung mit Optionsverhandlung (ECHO, SGA, TTYPE, NAWS = Fenstergröße), Auto-Login, CR/LF-Modus, Raw-TCP für Konsolenserver, Break/Interrupt. Ist ein Passwort hinterlegt, ist Auto-Login automatisch aktiv |
 | Seriell | Alle `/dev/cu.*`-Ports, Profile 115200/8/N/1 und 9600/8/N/1 per Auswahlliste (Werte bleiben manuell änderbar), Baudrate 300–921600, Datenbits, Parität, Stoppbits, RTS/CTS bzw. XON/XOFF, Break-Signal (z. B. Cisco ROMMON), DTR/RTS umschalten, lokales Echo |
-| RDP | Startet „Windows App“ (Microsoft, App Store) über eine erzeugte .rdp-Datei oder FreeRDP (`brew install freerdp`, Passwortabfrage im Pane). Auflösung, Multi-Monitor, Zwischenablage, Laufwerke, RD-Gateway, Admin-Session. Unter Windows wahlweise extern (eigenes mstsc-Fenster) oder intern im Pane eingebettet: Einstellungen → „RDP-Verbindung (Marvin Mode)“ |
+| RDP | Startet „Windows App“ (Microsoft, App Store) über eine erzeugte .rdp-Datei oder FreeRDP (`brew install freerdp`, Passwortabfrage im Pane). Auflösung, Multi-Monitor, Zwischenablage, Laufwerke, RD-Gateway, Admin-Session. Unter Windows wahlweise extern (eigenes mstsc-Fenster) oder intern im Pane eingebettet: Einstellungen → „RDP-Verbindung (Marvin Mode)“. Intern läuft die Sitzung über das RDP-Steuerelement von Windows im Pane; ihre Auflösung folgt der Pane-Größe ohne neue Anmeldung (live, bei älteren Servern per Neuaufbau mit gespeicherten Anmeldedaten). Benutzer und Passwort fragt das Pane ab, falls sie nicht in der Session gespeichert sind. Das Passwort lässt sich auch für externe RDP-Sitzungen speichern: unter Windows wird es vor dem Start für mstsc hinterlegt (Windows-Anmeldeinformationsverwaltung, TERMSRV/Host), bei FreeRDP automatisch eingegeben |
 | Split-Panes | Jedes Pane beliebig vertikal (nebeneinander) und horizontal (untereinander) teilbar, Trenner per Maus ziehen (Doppelklick = 50/50), Pane maximieren, gleichmäßig verteilen, Pane in neuen Tab verschieben. Tabs und Panes per Drag & Drop neu anordnen (siehe unten) |
 | Multi-Input | Tastatureingaben gehen gleichzeitig an alle markierten Panes – über Tabs hinweg. Pro Pane über das ⇶-Symbol ein-/ausschließbar. Markierte Panes sind orange umrandet |
-| Makros | Abläufe „warte auf Ausgabe → sende Eingabe“, manuell erstellen oder aufzeichnen, Variablen mit Abfrage beim Start, Schleifen über Zahlen (1,2,3 7-10) oder Texte, Autostart nach dem Verbinden, Ausführung auf mehreren Panes; Auto-Antworten auf bestimmte Ausgaben (siehe unten) |
+| Makros | Abläufe „warte auf Ausgabe → sende Eingabe“, manuell erstellen oder aufzeichnen, Variablen mit Abfrage beim Start, Schleifen über Zahlen (1,2,3 7-10) oder Texte, Autostart nach dem Verbinden, Banner vor dem Login bestätigen (Palo Alto u. a.), Ausführung auf mehreren Panes; Auto-Antworten auf bestimmte Ausgaben (siehe unten) |
 | Multi-Paste | Text/Befehle an ausgewählte Panes senden: als Block (Bracketed Paste) oder zeilenweise mit Verzögerung, Platzhalter `{{name}}`, `{{host}}`, `{{user}}`, `{{n}}`, Verlauf der letzten 20 Einträge |
 | Pane-Freigabe | Ein Pane für andere Rechner mit MacT-1000 freigeben (Pane-Menü → „Session freigeben…“): verschlüsselt per SSH, Passwort, nur lesen oder Schreiben nach Bestätigung, Gültigkeit, Zuschauerliste mit Trennen; Zuschauer verbinden sich per Quick Connect `share host` (siehe unten) |
 | Session-Verwaltung | Seitenleiste mit Ordnern und beliebig tiefen Unterordnern (Rechtsklick → „Neuer Ordner…“ / „Neuer Unterordner…“, Sessions und Ordner per Drag & Drop verschieben), Farben, Filter; Passwörter verschlüsselt über den macOS-Schlüsselbund, Standard-Passwort pro Ordner; CSV-Import mit Unterordnern; Export/Import der gesamten Konfiguration; optional gemeinsame Konfiguration auf einem Netzlaufwerk für alle Macs (siehe unten) |
@@ -113,6 +113,13 @@ Unter **Ablage** (macOS) bzw. **Datei** (Windows) → **Sitzungsexport importier
 Für die Passwortübernahme beim Erstellen des vollständigen Exports die gespeicherten Passwörter und Zugangsdaten einschließen. Das Master-Passwort nur im lokalen Importdialog eingeben und **Importvorschau prüfen** anklicken. Nur eindeutig zugeordnete Zugangsdaten werden übernommen, und nur wenn ein verschlüsselter Passwortspeicher verfügbar ist. Ohne Master-Passwort werden nur Sitzungen importiert. Das Exportformat kann das Master-Passwort nicht zuverlässig verifizieren; nach dem Import die Anmeldung prüfen. Externe RDP-Clients können weiterhin separat nach dem Passwort fragen.
 
 Nicht übernommen werden Registry-Daten, vollständig verschlüsselte Container, Programmeinstellungen, Befehle, Schlüsseldateien oder Sprungserver. Den vollständigen Export als sensible Datei behandeln und nicht weitergeben.
+
+## mRemoteNG und RDP-Dateien importieren (ab 1.9.16)
+
+Menü **Datei → mRemoteNG / RDP-Dateien importieren…** oder in den Einstellungen (⚙). Eine mRemoteNG-Konfiguration (`confCons.xml`) und beliebig viele `.rdp`-Dateien lassen sich auf einmal wählen. Eine Vorschau zeigt alle erkannten Verbindungen, bereits vorhandene werden übersprungen.
+
+- **mRemoteNG** (Zielordner `mremoteng_import`): Ordnerstruktur, SSH-, Telnet-, RAW- (als Telnet ohne Verhandlung) und RDP-Verbindungen mit Benutzer, Domäne und Port; bei RDP zusätzlich Gateway, Admin-Sitzung, Laufwerke, Audio, Zwischenablage und Auflösung. Von Ordnern geerbte Werte werden berücksichtigt. Passwörter werden entschlüsselt (AES-GCM, ältere Dateien AES-CBC) und in MacT-1000 verschlüsselt gespeichert. Ist in mRemoteNG ein eigenes Master-Passwort gesetzt (auch bei komplett verschlüsselten Dateien), dieses im Dialog eingeben; ein falsches wird erkannt. Ohne Master-Passwort werden die Verbindungen ohne Passwörter importiert. Andere Protokolle (VNC, HTTP, ICA …) werden übersprungen.
+- **RDP-Dateien** (Zielordner `rdp_import`): Host, Port, Benutzer, Domäne, Gateway, Auflösung, Mehrere Monitore, Zwischenablage, Audio, Laufwerke, Admin-Sitzung und Zertifikatsprüfung. In `.rdp`-Dateien gespeicherte Passwörter sind an das Windows-Konto gebunden und werden nicht übernommen.
 
 ## Sessions aus CSV importieren (ab 1.7.0)
 
@@ -204,7 +211,7 @@ Hinweise:
 3. Einstellungen, Sessions, Makros und Verknüpfungen bleiben erhalten. Nach dem Neustart meldet MacT-1000 „von … auf … aktualisiert“; schlägt die Installation fehl, erscheinen die letzten Zeilen aus `%APPDATA%\MacT-1000\updates\install.log`.
 4. Abschalten: Einstellungen → „Bei neuen Versionen nachfragen …“. Dann gibt es nur noch den Hinweis.
 
-Wer von 1.9.9 oder älter kommt, installiert 1.9.10 einmal wie bisher von Hand; ab dann läuft das Update automatisch.
+Wer von 1.9.11 oder älter kommt, installiert die aktuelle Version (ab 1.9.12) einmal wie bisher von Hand (in 1.9.10 und 1.9.11 startete der Installer beim automatischen Update auf Rechnern mit gesperrten PowerShell-Skripten nicht); ab dann läuft das Update automatisch.
 
 **Portable EXE – nur Hinweis:** **Herunterladen** startet im Standard-Browser den Download von `MacT-1000-<Version>-portable.exe`. Danach MacT-1000 beenden und die alte EXE durch die neue ersetzen. Fehlt die Datei im Release, öffnet sich stattdessen die Release-Seite.
 
@@ -492,7 +499,7 @@ Makros führen Eingaben abhängig von der Terminal-Ausgabe aus – z.B. Login au
 
 | Schritt | Wirkung |
 |---|---|
-| Warten auf Ausgabe | Hält an, bis der Text in der Ausgabe erscheint (optional regulärer Ausdruck). Zeitlimit in Sekunden (0 = unbegrenzt), danach abbrechen oder weitermachen |
+| Warten auf Ausgabe | Hält an, bis der Text in der Ausgabe erscheint (optional regulärer Ausdruck; „flexibel“ = Leerzeichen und Zeilenumbrüche dürfen abweichen, Groß-/Kleinschreibung egal). Zeitlimit in Sekunden (0 = unbegrenzt), danach abbrechen oder weitermachen |
 | Senden | Schickt Text an die Session, optional mit Enter. Escape-Zeichen: `\r` `\n` `\t` `\e` (Esc) `\xHH` (z.B. `\x03` = Ctrl+C) |
 | Pause | Wartet eine feste Zeit in Millisekunden |
 
@@ -515,6 +522,13 @@ Makros führen Eingaben abhängig von der Terminal-Ausgabe aus – z.B. Login au
 **Ausführen:** Makros → ▶ Name (oder ⇧⌘M). Ist Multi-Input mit mehreren Panes aktiv, läuft das Makro in allen markierten Panes gleichzeitig. Ein laufendes Makro wird in der Pane-Kopfzeile mit Fortschritt angezeigt – Klick darauf oder ⌘. stoppt es.
 
 **Autostart:** Im Session-Dialog unter „Makro nach dem Verbinden“ ein Makro wählen – es startet bei jedem (Neu-)Verbinden dieser Session automatisch, z.B. für Login und Grundkonfiguration.
+
+**Banner vor dem Login bestätigen (ab 1.9.16, als Makro ab 1.9.17):** Manche Geräte verlangen vor der Anmeldung eine Bestätigung, z. B. Palo Alto: `Do you accept and acknowledge the statement above ? (yes/no) :` → `yes`. Im Session-Editor von SSH-, Telnet- und seriellen Sessions unter **„Banner vor dem Login bestätigen“** wählen:
+- **Palo Alto** (Vorgabe) oder ein vorhandenes Banner-Makro,
+- **Manuell eingeben…**: Abfrage und Antwort eintragen,
+- **Beim ersten Verbinden aufzeichnen…**: Beim nächsten Verbinden startet die Aufzeichnung schon während des Verbindungsaufbaus. Die Abfrage wie gewohnt beantworten (auch mehrere Schritte), dann mit ⇧⌘R (Windows: Alt+Umschalt+R) oder einem Klick auf „● Aufnahme“ beenden und das Makro speichern.
+
+Beim Speichern entsteht daraus ein **Banner-Makro** (Name „Banner: …“), das in der Session hinterlegt ist und nach jedem Verbinden läuft – noch vor einem „Makro nach dem Verbinden“, das danach startet. Gleiche Abfragen nutzen dasselbe Makro, die Vorgabe Palo Alto z. B. „Banner: Palo Alto“. Banner-Makros stehen unter **Makros** und lassen sich dort oder im Session-Editor mit **„Makro bearbeiten…“** ändern. Eigene und aufgezeichnete Banner-Makros werden bei allen Sessions als weitere Vorgabe angeboten; im Makro-Editor steuert das der Haken „Im Session-Editor als Banner-Makro anbieten“. Der erste Warten-Schritt hat ein Zeitlimit von 120 s ab Verbindungsbeginn und ist „flexibel“. Banner-Abfragen aus 1.9.16 (dort Auto-Antworten) werden beim ersten Start von 1.9.17 automatisch in Banner-Makros umgewandelt.
 
 **Auto-Antworten:** Makros → Auto-Antworten… Regeln „wenn die Ausgabe X enthält → sende Y“ (oder starte ein Makro), dauerhaft aktiv in allen bzw. ausgewählten Sessions (Filter auf Teile von Name/Host/Ordner, mehrere mit Komma). Beispiele: `--More--` → Leerzeichen ohne Enter, `(yes/no)?` → `yes`. Eine Regel, die mehr als 25-mal in 10 Sekunden auslöst, wird für das Pane pausiert (Schutz vor Endlosschleifen).
 

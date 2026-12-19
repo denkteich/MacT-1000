@@ -270,7 +270,7 @@ class Pane {
     this._closePrompt = ext?.close != null ? { queued: 0, parsed: 0, after: 0, before: this.promptCursorLine()?.key } : null;
     if (ext && ext.log) extLogStart(this, ext.log);
     if (pending) new MacroRun(this, pending.macro, pending.vars).start(false); // Makro mit „Vor dem Start verbinden“
-    else if (this.cfg.macroId) autoStartMacro(this, this.cfg);
+    else startSessionMacros(this, this.cfg); // Banner-Makro bzw. -Aufzeichnung, danach „Makro nach dem Verbinden“
     const sid = this.sessionId;
     const dpr = window.devicePixelRatio || 1;
     const size = { cols: this.term.cols, rows: this.term.rows, pxW: Math.round(this.body.clientWidth * dpr), pxH: Math.round(this.body.clientHeight * dpr) };
@@ -288,6 +288,7 @@ class Pane {
       this.markExited();
     } else {
       this.state = 'running';
+      if (this.cfg.type === 'rdp') { this._rdpRect = undefined; rdpEmbedLoop(); } // Pane-Größe für den Marvin Mode melden
       this.macroRun?.checkPrompt();
       // freigegebenes Pane neu verbunden → Freigabe läuft mit der neuen Session weiter
       if (this.shareId) { if (SHAREABLE.includes(this.cfg.type)) api.share.rebind(this.shareId, sid); else shareStop(this, true); }
@@ -1554,7 +1555,7 @@ function folderPwDialog(name) {
   setTimeout(() => input.focus(), 30);
 }
 
-async function persistSessions() { const r = await api.saveSessions(S.sessions); renderSidebar(); checkSaveResult(r); }
+async function persistSessions() { const r = await api.saveSessions(S.sessions); renderSidebar(); checkSaveResult(r); migrateBanners(); }
 
 function saveSession(cfg) {
   const c = clone(cfg);
@@ -1969,7 +1970,7 @@ const COMMANDS = {
   fontInc: () => changeFont(1),
   fontDec: () => changeFont(-1),
   fontReset: () => changeFont(0),
-  sessionsChanged: async () => { S.sessions = await api.getSessions(); await loadFolderPw(); renderSidebar(); },
+  sessionsChanged: async () => { S.sessions = await api.getSessions(); await loadFolderPw(); renderSidebar(); migrateBanners(); },
   exportConfig: () => exportConfig(),
   sharedConfig: () => sharedConfigDialog(),
   toggleServers: () => toggleServersPanel(),
@@ -1979,7 +1980,8 @@ const COMMANDS = {
   checkUpdates: () => configVersionDialog({ checkNow: true }),
   importConfig: () => importConfig(),
   importCsv: () => csvImportDialog(),
-  importSessionExport: () => sessionExportDialog()
+  importSessionExport: () => sessionExportDialog(),
+  importConnections: () => sessionExportDialog('conn')
 };
 for (let i = 1; i <= 9; i++) COMMANDS['tab' + i] = () => { const t = i === 9 ? S.tabs[S.tabs.length - 1] : S.tabs[i - 1]; if (t) activateTab(t.id); };
 
@@ -2014,6 +2016,7 @@ async function importConfig() {
     S.sessions = await api.getSessions(); await loadFolderPw();
     if (r.settings) { S.settings = await api.getSettings(); applySettings(); }
     renderSidebar();
+    migrateBanners(); // Konfiguration aus 1.9.16 mit Banner-Abfragen
     toast(`Import abgeschlossen: ${r.added} neu, ${r.updated} aktualisiert` + (r.passwords ? `, ${r.passwords} Passwörter` : '') + (r.settings ? ', Einstellungen übernommen' : ''));
   });
 }
@@ -2034,7 +2037,8 @@ async function waitCwd(pane, ms = 60000) {
  * (anderer Tab, maximiertes anderes Pane) oder ein Dialog/Kontextmenü darüber liegen müsste. */
 let rdpEmbedTimer = null;
 function rdpEmbedLoop() {
-  const panes = [...S.panes.values()].filter(p => p.rdpEmbedded && p.sessionId);
+  // eingebettete RDP-Panes – und RDP-Panes, die gerade verbinden (Startgröße für den Marvin Mode)
+  const panes = [...S.panes.values()].filter(p => p.sessionId && (p.rdpEmbedded || (p.cfg && p.cfg.type === 'rdp' && p.state === 'running')));
   if (!panes.length) { if (rdpEmbedTimer) { clearInterval(rdpEmbedTimer); rdpEmbedTimer = null; } return; }
   if (!rdpEmbedTimer) rdpEmbedTimer = setInterval(rdpEmbedLoop, 150);
   const overlay = $('#modal-root').children.length > 0 || !$('#ctx-menu').hidden || document.body.classList.contains('resizing') || !!S.drag;
@@ -2067,6 +2071,7 @@ async function init() {
   S.sessions = await api.getSessions(); await loadFolderPw();
   applySettings();
   renderSidebar();
+  migrateBanners(); // Banner-Abfragen aus 1.9.16 (Auto-Antworten) → Banner-Makros
 
   api.onData(({ id, data, seq }) => S.bySession.get(id)?.onData(data, seq));
   api.onExit((info) => { const p = S.bySession.get(info.id); if (p) p.onExit(info); });

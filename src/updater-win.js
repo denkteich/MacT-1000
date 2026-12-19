@@ -5,9 +5,11 @@
  *  Installierte Version (Setup) – automatisches Update:
  *   1. MacT-1000-<v>-setup.exe aus dem GitHub-Release laden (im Hintergrund, nach userData/updates/<v>)
  *   2. Größe und SHA-256 mit den Angaben von GitHub vergleichen, Datei als Windows-Programm prüfen
- *   3. bereitstellen; installiert wird erst nach dem Beenden: ein kleines PowerShell-Hilfsskript
- *      wartet auf das Ende von MacT-1000, startet den Installer still (/S --updated) und danach
- *      auf Wunsch MacT-1000 neu (--force-run). Einstellungen und Sessions bleiben erhalten.
+ *   3. bereitstellen; zum Installieren wird der Installer direkt still gestartet (/S --updated, beim
+ *      Neustart zusätzlich --force-run) und MacT-1000 beendet sich. Der Installer wartet selbst, bis
+ *      MacT-1000 zu ist, installiert und startet es auf Wunsch neu (wie electron-updater).
+ *      Bewusst ohne PowerShell-Skriptdatei: Gruppenrichtlinien (Ausführungsrichtlinie) blockieren sie
+ *      auf vielen Firmenrechnern – so lief das Update in 1.9.10 nicht an.
  *   „Jetzt neu starten“ installiert sofort, „Später“ beim nächsten Beenden.
  *
  *  Portable EXE – nur Hinweis wie bisher:
@@ -41,28 +43,6 @@ function pickAsset(info, kind = 'setup') {
   return null;
 }
 
-/* Hilfsskript: wartet auf das Ende von MacT-1000, installiert still, startet ggf. neu */
-const RUN_PS1 = `param([int]$AppPid, [string]$Setup, [string]$Relaunch, [string]$Log)
-function Log($m) { Add-Content -LiteralPath $Log -Value ("[" + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + "] " + $m) -Encoding UTF8 }
-Log "warte auf Ende von PID $AppPid"
-for ($i = 0; $i -lt 600; $i++) { if (-not (Get-Process -Id $AppPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 200 }
-if (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) { Log "MacT-1000 läuft noch – Update abgebrochen"; exit 1 }
-Start-Sleep -Milliseconds 500
-$a = @('/S', '--updated')
-if ($Relaunch -eq '1') { $a += '--force-run' }
-Log ("starte " + $Setup + " " + ($a -join ' '))
-try {
-  # nicht -Wait: das würde auch auf das neu gestartete MacT-1000 (Kindprozess des Installers) warten
-  $p = Start-Process -FilePath $Setup -ArgumentList $a -PassThru
-  $p.WaitForExit()
-  Log ("Installer beendet (Code " + $p.ExitCode + ")")
-  exit $p.ExitCode
-} catch {
-  Log ("Installer konnte nicht gestartet werden: " + $_.Exception.Message)
-  exit 2
-}
-`;
-
 class Updater extends MacUpdater {
   /**
    * @param {object} o
@@ -94,7 +74,7 @@ class Updater extends MacUpdater {
     let names = [];
     try { names = await fsp.readdir(d); } catch (_) { return; }
     for (const n of names) {
-      if (/^run\.ps1$|^install\.log$|^pending\.json$/.test(n)) continue;
+      if (/^install\.log$|^pending\.json$/.test(n)) continue;
       if (keepVersion && n === keepVersion) continue;
       await fsp.rm(path.join(d, n), { recursive: true, force: true }).catch(() => {});
     }
@@ -151,24 +131,32 @@ class Updater extends MacUpdater {
   }
 
   /**
-   * Startet das Hilfsskript (wartet auf das Ende dieses Prozesses, installiert still, startet ggf. neu).
-   * Danach muss die App beendet werden. Bewusst synchron: wird auch beim Beenden (will-quit) aufgerufen.
+   * Startet den Installer still und losgelöst von MacT-1000; danach muss die App beendet werden.
+   * Der Installer (electron-builder, --updated) wartet selbst auf das Ende von MacT-1000.
+   * Bewusst synchron: wird auch beim Beenden (will-quit) aufgerufen.
    */
-  install({ relaunch = true, pid = process.pid } = {}) {
+  install({ relaunch = true } = {}) {
     if (this.o.manualOnly) throw new Error('Die portable Version wird nicht automatisch installiert – bitte die neue EXE herunterladen und die alte ersetzen.');
     if (this.state.phase !== 'ready' || !this.state.staged) throw new Error('Kein Update bereit');
     const t = this.installTarget();
     if (!t.canInstall) throw new Error(t.reason);
     if (!fs.existsSync(this.state.staged)) { this.set({ phase: 'error', error: 'Der heruntergeladene Installer wurde inzwischen gelöscht – bitte erneut laden.' }); throw new Error(this.state.error); }
     const d = this.dir();
-    const ps1 = path.join(d, 'run.ps1'), log = path.join(d, 'install.log');
-    fs.writeFileSync(ps1, '\ufeff' + RUN_PS1, 'utf8'); // BOM: Windows PowerShell 5 liest das Skript sonst nicht als UTF-8
+    const log = path.join(d, 'install.log');
+    const args = ['/S', '--updated'].concat(relaunch ? ['--force-run'] : []);
     fs.writeFileSync(path.join(d, 'pending.json'), JSON.stringify({ from: this.o.current, to: this.state.version, at: new Date().toISOString(), target: t.target, relaunch: !!relaunch }));
-    fs.appendFileSync(log, `\n[${new Date().toISOString()}] Update ${this.o.current} -> ${this.state.version} in ${t.target}${t.needsAdmin ? ' (mit Administratorrechten)' : ''}\n`);
-    const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, '-AppPid', String(pid), '-Setup', this.state.staged, '-Relaunch', relaunch ? '1' : '0', '-Log', log];
-    const child = (this.o.spawn || spawn)(ps, args, { detached: true, stdio: 'ignore', windowsHide: true });
-    if (child && child.on) child.on('error', (e) => { try { fs.appendFileSync(log, `Hilfsskript konnte nicht gestartet werden: ${e.message}\n`); } catch (_) {} this.set({ phase: 'error', error: 'Installer konnte nicht gestartet werden: ' + e.message }); });
+    fs.appendFileSync(log, `\n[${new Date().toISOString()}] Update ${this.o.current} -> ${this.state.version} in ${t.target}${t.needsAdmin ? ' (mit Administratorrechten)' : ''}\n  starte ${this.state.staged} ${args.join(' ')}\n`);
+    let child;
+    try {
+      child = (this.o.spawn || spawn)(this.state.staged, args, { detached: true, stdio: 'ignore', cwd: path.dirname(this.state.staged) });
+    } catch (e) {
+      fs.appendFileSync(log, `  Installer konnte nicht gestartet werden: ${e.message}\n`);
+      try { fs.rmSync(path.join(d, 'pending.json'), { force: true }); } catch (_) {}
+      this.set({ phase: 'error', error: 'Installer konnte nicht gestartet werden: ' + e.message });
+      throw e;
+    }
+    if (child && child.on) child.on('error', (e) => { try { fs.appendFileSync(log, `  Installer konnte nicht gestartet werden: ${e.message}\n`); } catch (_) {} });
+    if (child && child.pid) fs.appendFileSync(log, `  Installer läuft (PID ${child.pid})\n`);
     if (child && child.unref) child.unref();
     this.set({ phase: 'installing', relaunch: !!relaunch });
     return this.status();
@@ -181,4 +169,4 @@ class Updater extends MacUpdater {
   }
 }
 
-module.exports = { Updater, pickAsset, assetName, ASSET_RE, KIND_RE, okHost, RUN_PS1 };
+module.exports = { Updater, pickAsset, assetName, ASSET_RE, KIND_RE, okHost };

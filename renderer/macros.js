@@ -6,7 +6,11 @@
  *
  * Makro  = { id, name, steps: [ {t:'expect', pattern, regex, timeout, onTimeout}, {t:'send', text, enter}, {t:'pause', ms},
  *                                {t:'loop', var, mode:'num'|'list', values}, {t:'end'} ] }   (Schleifen: macro-loop.js)
+ *          Warten-Schritt mit loose: true = Leerraum darf abweichen, Groß-/Kleinschreibung egal („flexibel“)
+ *          banner: true = wird im Session-Editor als Banner-Makro angeboten (preset: 'paloalto' = aus der Vorgabe)
  * Trigger = { id, name, pattern, regex, response, enter, enabled, scope }
+ * Banner-Makro einer Session (SSH, Telnet, seriell): session.bannerMacroId, läuft nach jedem Verbinden vor dem
+ *   „Makro nach dem Verbinden“; session.bannerRecord = beim nächsten Verbinden aufzeichnen.
  * Gespeichert in den Einstellungen (S.settings.macros / S.settings.triggers) → Teil des Konfig-Exports.
  */
 
@@ -58,8 +62,15 @@ function saveMacros(list) { return saveSettings({ macros: list }); }
 function saveTriggers(list) { return saveSettings({ triggers: list }); }
 function findMacro(id) { return macroList().find(m => m.id === id); }
 
-function makeMatcher(pattern, regex) {
+function makeMatcher(pattern, regex, loose) {
   if (!pattern) return null;
+  if (loose && !regex) {
+    // Banner-Abfragen: Leerraum (Leerzeichen, Zeilenumbruch) darf abweichen, Groß-/Kleinschreibung egal
+    const src = String(pattern).trim().split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*');
+    if (!src) return null;
+    const re = new RegExp(src, 'i');
+    return (buf) => { const m = re.exec(buf); return m ? m.index + m[0].length : -1; };
+  }
   if (regex) {
     try { const re = new RegExp(pattern, 'i'); return (buf) => { const m = re.exec(buf); return m ? m.index + m[0].length : -1; }; }
     catch (_) { return null; }
@@ -176,7 +187,7 @@ class MacroRun {
     }
     if (st.t === 'send') return this.send(st);
     if (st.t === 'expect') {
-      this.match = makeMatcher(substVars(st.pattern, this.vars, st.regex), st.regex);
+      this.match = makeMatcher(substVars(st.pattern, this.vars, st.regex), st.regex, st.loose);
       if (!this.match) { toast(`Makro „${this.macro.name}“: ungültiges Muster in Schritt ${this.idx + 1}`); return this.stop('Fehler', true); }
       const to = Number(st.timeout); const ms = (Number.isFinite(to) ? to : 15) * 1000;
       if (ms > 0) this.timer = setTimeout(() => this.onTimeout(), ms);
@@ -261,7 +272,9 @@ class MacroRun {
     toast(`Makro „${this.macro.name}“: Zeitüberschreitung beim Warten auf „${st.pattern}“ (Schritt ${this.idx + 1})`, 4000);
     this.stop('Zeitüberschreitung');
   }
-  finish() { this.done = true; clearTimeout(this.timer); if (this.pane.macroRun === this) this.pane.macroRun = null; this.pane.updateMacroUi(); if (this.macro.notify !== false) toast(`Makro „${this.macro.name}“ fertig`); }
+  finish() { this.done = true; clearTimeout(this.timer); if (this.pane.macroRun === this) this.pane.macroRun = null; this.pane.updateMacroUi(); if (this.macro.notify !== false) toast(`Makro „${this.macro.name}“ fertig`); this.runAfter(); }
+  // Folge-Makro (Banner-Makro → „Makro nach dem Verbinden“): nach dem Ende oder einer Zeitüberschreitung
+  runAfter() { const a = this.after; this.after = null; if (a && this.pane.state !== 'exited' && S.panes.has(this.pane.id)) a(this.buf); }
   stop(reason, silent) {
     if (this.done) return;
     this.done = true; clearTimeout(this.timer);
@@ -269,6 +282,7 @@ class MacroRun {
     if (this.pane.macroRun === this) this.pane.macroRun = null;
     this.pane.updateMacroUi();
     if (!silent && reason && reason !== 'Zeitüberschreitung') toast(`Makro „${this.macro.name}“ gestoppt${reason ? ' – ' + reason : ''}`);
+    if (reason === 'Zeitüberschreitung') this.runAfter(); else this.after = null;
   }
 }
 
@@ -316,16 +330,17 @@ function stopAllMacros() {
 }
 
 // Autostart nach dem Verbinden (Session-Option „Makro nach dem Verbinden“)
-async function autoStartMacro(pane, cfg) {
+async function autoStartMacro(pane, cfg, seedText = '') {
   const m = cfg && cfg.macroId && findMacro(cfg.macroId);
   if (!m) return;
-  return startGated(pane, m, `Automatisch nach dem Verbinden: ${sessionTitle(cfg)}`);
+  return startGated(pane, m, `Automatisch nach dem Verbinden: ${sessionTitle(cfg)}`, seedText);
 }
 // Lauf sofort starten, damit keine Ausgabe (z.B. Login-Prompt) verpasst wird;
 // Bestätigung und Eingaben werden parallel abgefragt, bis dahin wird nichts gesendet.
-async function startGated(pane, m, label, seedText = '') {
+async function startGated(pane, m, label, seedText = '', after = null) {
   const run = new MacroRun(pane, m, {});
   run.buf = seedText || '';
+  run.after = after;
   const needVars = macroVars(m).length > 0;
   run.pendingVars = needVars || !!m.confirm;
   run.start(false);
@@ -346,6 +361,124 @@ function triggerApplies(t, pane) {
   const hay = (sessionTitle(pane.cfg) + ' ' + (pane.cfg.host || '') + ' ' + (pane.cfg.path || '') + ' ' + (pane.cfg.folder || '')).toLowerCase();
   return String(t.scope).toLowerCase().split(',').map(x => x.trim()).filter(Boolean).some(x => hay.includes(x));
 }
+/* ---------- Banner-Makros (vor dem Login bestätigen, z. B. Palo Alto) ---------- */
+const BANNER_TYPES = ['ssh', 'telnet', 'serial'];
+const BANNER_PRESETS = [
+  { key: 'paloalto', name: 'Palo Alto', prompt: 'Do you accept and acknowledge the statement above ? (yes/no) :', answer: 'yes' }
+];
+const BANNER_TIMEOUT = 120; // s ab Verbindungsbeginn (Anmeldung kann dauern)
+const bannerKey = (b) => String(b.prompt || '').trim().replace(/\s+/g, ' ').toLowerCase() + '\u0000' + String(b.answer || '') + '\u0000' + (b.enter !== false);
+const bannerName = (x) => tx('Banner: ') + x;
+function bannerMacroSteps(b) {
+  return [{ t: 'expect', pattern: String(b.prompt || '').trim(), regex: false, loose: true, timeout: BANNER_TIMEOUT, onTimeout: 'abort' },
+    { t: 'send', text: String(b.answer || ''), enter: b.enter !== false }];
+}
+/** Abfrage/Antwort eines einfachen Banner-Makros (warten → senden), sonst null */
+function bannerSpecOf(m) {
+  const st = (m && m.steps) || [];
+  if (st.length !== 2 || st[0].t !== 'expect' || st[1].t !== 'send' || st[0].regex) return null;
+  return { prompt: st[0].pattern || '', answer: st[1].text || '', enter: st[1].enter !== false };
+}
+function bannerMacros() { return macroList().filter(m => m.banner); }
+function newBannerMacro(b, name) {
+  return { id: uid('mac'), name, banner: true, notify: false, ...(b.preset ? { preset: b.preset } : {}), steps: bannerMacroSteps(b) };
+}
+function findBannerMacro(b, list = macroList()) {
+  if (b.preset) { const m = list.find(x => x.preset === b.preset); if (m) return m; }
+  return list.find(m => { if (!m.banner) return false; const sp = bannerSpecOf(m); return sp && bannerKey(sp) === bannerKey(b); }) || null;
+}
+/** Banner-Makro zu Abfrage/Antwort sicherstellen (gleiches vorhandenes wiederverwenden) → Makro-ID */
+async function ensureBannerMacro(b, name) {
+  const ex = findBannerMacro(b);
+  if (ex) return ex.id;
+  const m = newBannerMacro(b, name);
+  await saveMacros([...macroList(), m]);
+  return m.id;
+}
+/** Kurzbeschreibung eines Makros für Dropdown und Session-Editor */
+function bannerMacroSummary(m) {
+  const sp = bannerSpecOf(m);
+  if (sp) return `${sp.prompt} → ${sp.answer}${sp.enter ? ' ⏎' : ''}`;
+  return (m.steps || []).slice(0, 4).map(stepSummary).join(' · ') + ((m.steps || []).length > 4 ? ' …' : '');
+}
+/** Einträge des Banner-Dropdowns: Vorgaben (Palo Alto) und alle Banner-Makros (eigene, aufgezeichnete) */
+function bannerChoices() {
+  const out = [];
+  const used = new Set();
+  for (const p of BANNER_PRESETS) {
+    const m = macroList().find(x => x.preset === p.key);
+    if (m) used.add(m.id);
+    out.push({ value: m ? 'mac:' + m.id : 'preset:' + p.key, label: `${p.name}: ${m ? bannerMacroSummary(m) : p.prompt + ' → ' + p.answer}`, macro: m || null, preset: p });
+  }
+  for (const m of bannerMacros()) {
+    if (used.has(m.id)) continue;
+    out.push({ value: 'mac:' + m.id, label: `${String(m.name || '').replace(/^Banner:\s*/, '')}: ${bannerMacroSummary(m)}`, macro: m });
+  }
+  return out;
+}
+/** Banner-Makro einer Verbindung (bannerMacroId; banner = noch nicht gespeicherte Angabe aus „Verbinden“ oder 1.9.16) */
+function sessionBannerMacro(cfg) {
+  if (!cfg || !BANNER_TYPES.includes(cfg.type)) return null;
+  if (cfg.bannerMacroId) return findMacro(cfg.bannerMacroId) || null;
+  if (cfg.banner && cfg.banner.prompt) return findBannerMacro(cfg.banner) || newBannerMacro(cfg.banner, bannerName(sessionTitle(cfg)));
+  return null;
+}
+/** Nach dem Verbindungsbeginn: Banner-Makro (bzw. Aufzeichnung beim ersten Verbinden), danach „Makro nach dem Verbinden“ */
+function startSessionMacros(pane, cfg) {
+  if (!cfg) return;
+  const b = sessionBannerMacro(cfg);
+  const after = cfg.macroId && findMacro(cfg.macroId) ? (seed) => autoStartMacro(pane, cfg, seed) : null;
+  if (!b && cfg.bannerRecord && BANNER_TYPES.includes(cfg.type)) startBannerRecording(pane, cfg);
+  if (b && b.steps && b.steps.length) { startGated(pane, b, `${tx('Banner-Makro')}: ${sessionTitle(cfg)}`, '', after); return; }
+  if (after) after('');
+}
+function startBannerRecording(pane, cfg) {
+  if (REC.pane) { toast('Banner-Makro wird nicht aufgezeichnet – es läuft bereits eine andere Aufzeichnung', 4000); return; }
+  startRecording(pane, { banner: { sessionId: cfg.id || null } });
+  toast('Banner-Makro wird aufgezeichnet: Abfrage wie gewohnt beantworten, danach mit ⇧⌘R oder Klick auf „● Aufnahme“ beenden', 8000);
+}
+/** Aufgezeichnetes/bearbeitetes Banner-Makro der Session zuordnen */
+async function linkBannerMacro(pane, sessionId, macroId) {
+  if (pane && pane.cfg) { pane.cfg.bannerMacroId = macroId; delete pane.cfg.bannerRecord; delete pane.cfg.banner; }
+  const s = sessionId && S.sessions.find(x => x.id === sessionId);
+  if (!s) return;
+  s.bannerMacroId = macroId; delete s.bannerRecord; delete s.banner;
+  await persistSessions();
+  toast(`Banner-Makro für „${sessionTitle(s)}“ hinterlegt – bearbeiten in den Session-Einstellungen oder unter Makros`, 4000);
+}
+/** 1.9.16 → 1.9.17: Banner-Abfragen der Sessions und gemerkte Vorgaben werden zu Makros, ihre Auto-Antworten entfallen */
+let bannerMigrating = false;
+async function migrateBanners() {
+  if (bannerMigrating || !Array.isArray(S.sessions) || !S.settings) return;
+  const oldTrg = triggerList();
+  const oldPresets = Array.isArray(S.settings.bannerPresets) ? S.settings.bannerPresets : [];
+  if (!S.sessions.some(s => s.banner) && !oldPresets.length && !oldTrg.some(t => t.sessionId && t.banner)) return;
+  bannerMigrating = true;
+  try {
+    const macros = macroList().slice();
+    let macrosChanged = false, sessChanged = false;
+    const ensure = (b, name) => {
+      let m = findBannerMacro(b, macros);
+      if (!m) { m = newBannerMacro(b, name); macros.push(m); macrosChanged = true; }
+      return m.id;
+    };
+    const withPreset = (b) => { const p = BANNER_PRESETS.find(x => bannerKey(x) === bannerKey(b)); return p ? { ...b, preset: p.key, _name: p.name } : b; };
+    for (const p of oldPresets) if (p && p.prompt) { const b = withPreset(p); ensure(b, bannerName(b._name || (p.prompt.length > 32 ? p.prompt.slice(0, 31) + '…' : p.prompt))); }
+    for (const s of S.sessions) {
+      if (!s.banner) continue;
+      if (s.banner.prompt && !s.bannerMacroId && BANNER_TYPES.includes(s.type)) { const b = withPreset(s.banner); s.bannerMacroId = ensure(b, bannerName(b._name || sessionTitle(s))); }
+      delete s.banner; sessChanged = true;
+    }
+    const patch = {};
+    if (macrosChanged) patch.macros = macros;
+    const keep = oldTrg.filter(t => !(t.sessionId && t.banner));
+    if (keep.length !== oldTrg.length) patch.triggers = keep;
+    if (oldPresets.length) patch.bannerPresets = [];
+    if (Object.keys(patch).length) await saveSettings(patch);
+    if (sessChanged) await persistSessions();
+  } finally { bannerMigrating = false; }
+}
+
 function runTriggers(pane, text) {
   const list = triggerList();
   if (!list.length) return;
@@ -354,7 +487,7 @@ function runTriggers(pane, text) {
   pane._trigState = pane._trigState || {};
   for (const t of list) {
     if (!triggerApplies(t, pane)) continue;
-    const m = makeMatcher(t.pattern, t.regex);
+    const m = makeMatcher(t.pattern, t.regex, t.loose);
     if (!m) continue;
     const end = m(pane._trigBuf);
     if (end < 0) continue;
@@ -374,15 +507,16 @@ function runTriggers(pane, text) {
 const REC = { pane: null, steps: [], out: '', line: '', prompt: null };
 function isRecording(p) { return REC.pane && (!p || REC.pane === p); }
 
-function startRecording(pane) {
+function startRecording(pane, { banner } = {}) {
   pane = pane || activePane();
-  if (!pane || !pane.term || pane.state !== 'running') { toast('Zum Aufzeichnen zuerst ein verbundenes Pane wählen'); return; }
+  // Banner-Makro: schon während des Verbindungsaufbaus aufzeichnen, damit die Abfrage erfasst wird
+  if (!pane || !pane.term || !(pane.state === 'running' || (banner && pane.state === 'connecting'))) { toast('Zum Aufzeichnen zuerst ein verbundenes Pane wählen'); return; }
   if (REC.pane) return stopRecording();
-  Object.assign(REC, { pane, steps: [], out: currentScreenLine(pane), line: '', prompt: null, started: Date.now() });
+  Object.assign(REC, { pane, steps: [], out: banner ? '' : currentScreenLine(pane), line: '', prompt: null, started: Date.now(), banner: banner || null });
   document.body.classList.add('recording');
   pane.updateMacroUi();
   updateMacroToolbar();
-  toast('Aufzeichnung läuft – Eingaben und Prompts werden erfasst. Stoppen mit ⇧⌘R', 3500);
+  if (!banner) toast('Aufzeichnung läuft – Eingaben und Prompts werden erfasst. Stoppen mit ⇧⌘R', 3500);
 }
 function recOutput(pane, text) { if (REC.pane === pane) REC.out = (REC.out + text).slice(-8000); }
 function recCommit(enter, extra) {
@@ -416,12 +550,22 @@ function stopRecording(discard) {
   const pane = REC.pane;
   if (REC.line) recCommit(false);
   const steps = REC.steps;
-  REC.pane = null;
+  const banner = REC.banner;
+  REC.pane = null; REC.banner = null;
   document.body.classList.remove('recording');
   pane.updateMacroUi && pane.updateMacroUi();
   updateMacroToolbar();
-  if (discard) { toast('Aufzeichnung verworfen'); return; }
-  if (!steps.length) { toast('Aufzeichnung beendet – keine Eingaben erfasst'); return; }
+  const again = banner ? ' ' + tx('– das Banner-Makro wird beim nächsten Verbinden erneut aufgezeichnet') : '';
+  if (discard) { toast(tx('Aufzeichnung verworfen') + again, again ? 4000 : 2500); return; }
+  if (!steps.length) { toast(tx('Aufzeichnung beendet – keine Eingaben erfasst') + again, again ? 4000 : 2500); return; }
+  if (banner) {
+    // erster Warten-Schritt läuft ab Verbindungsbeginn → großzügiges Zeitlimit, Leerraum flexibel
+    const first = steps.find(x => x.t === 'expect');
+    if (first) { first.timeout = BANNER_TIMEOUT; first.loose = true; }
+    const m = { id: uid('mac'), name: bannerName(pane.cfg ? sessionTitle(pane.cfg) : ''), banner: true, notify: false, steps };
+    macroEditor(m, { isNew: true, recorded: true, bannerFor: pane.cfg, onSaved: (saved) => { if (saved) linkBannerMacro(pane, banner.sessionId, saved.id); } });
+    return;
+  }
   const name = `${tx('Aufzeichnung')} ${pane.cfg ? sessionTitle(pane.cfg) : ''} ${new Date().toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })}`.replace(/\s+/g, ' ').trim();
   macroEditor({ id: uid('mac'), name, steps }, { isNew: true, recorded: true });
 }
@@ -484,11 +628,13 @@ function macroLoopName(steps) {
   let k = 2; while (used.has('i' + k)) k++; return 'i' + k;
 }
 
-function macroEditor(macro, { isNew, recorded, onSaved } = {}) {
+function macroEditor(macro, { isNew, recorded, onSaved, bannerFor } = {}) {
   const m = clone(macro || { id: uid('mac'), name: 'Neues Makro', steps: [{ t: 'expect', pattern: '$ ', regex: false, timeout: 15, onTimeout: 'abort' }, { t: 'send', text: '', enter: true }] });
   const nameIn = inp('name', m.name);
   const confirmChk = chk('confirm', m.confirm, 'Vor dem Start bestätigen (auch bei Autostart und Auto-Antworten)');
   const confirmText = inp('confirmText', m.confirmText, { placeholder: 'optionaler Hinweis im Bestätigungsdialog, z.B. „Achtung: lädt die Konfiguration neu“' });
+  const bannerChk = chk('banner', m.banner, 'Im Session-Editor als Banner-Makro anbieten (SSH, Telnet, seriell)');
+  const bannerUsers = S.sessions.filter(x => x.bannerMacroId === m.id);
   const syncConfirm = () => { confirmText.disabled = !confirmChk.querySelector('input').checked; };
   confirmChk.querySelector('input').addEventListener('change', syncConfirm);
   syncConfirm();
@@ -513,11 +659,13 @@ function macroEditor(macro, { isNew, recorded, onSaved } = {}) {
       let main, opts;
       if (st.t === 'expect') {
         main = h('input', { class: 'grow', value: st.pattern || '', spellcheck: 'false', placeholder: 'Text in der Ausgabe, z.B. Password:  oder  router#', oninput: (e) => { st.pattern = e.target.value; } });
-        const re = h('input', { type: 'checkbox', onchange: (e) => { st.regex = e.target.checked; } }); re.checked = !!st.regex;
+        const lo = h('input', { type: 'checkbox', onchange: (e) => { if (e.target.checked) st.loose = true; else delete st.loose; } }); lo.checked = !!st.loose;
+        const re = h('input', { type: 'checkbox', onchange: (e) => { st.regex = e.target.checked; lo.disabled = st.regex; } }); re.checked = !!st.regex;
+        lo.disabled = !!st.regex;
         const to = h('input', { type: 'number', min: 0, max: 3600, value: st.timeout ?? 15, class: 'num', title: 'Zeitlimit in Sekunden (0 = unbegrenzt)', oninput: (e) => { st.timeout = Number(e.target.value); } });
         const ot = sel('onTimeout', st.onTimeout || 'abort', [['abort', 'sonst abbrechen'], ['continue', 'sonst weiter']]);
         ot.addEventListener('change', () => { st.onTimeout = ot.value; });
-        opts = h('span', { class: 'opts' }, h('label', { class: 'mini', title: 'Muster als regulären Ausdruck auswerten' }, re, 'Regex'), to, h('span', { class: 'mini' }, 's'), ot);
+        opts = h('span', { class: 'opts' }, h('label', { class: 'mini', title: 'Leerzeichen und Zeilenumbrüche dürfen abweichen, Groß-/Kleinschreibung egal' }, lo, 'flexibel'), h('label', { class: 'mini', title: 'Muster als regulären Ausdruck auswerten' }, re, 'Regex'), to, h('span', { class: 'mini' }, 's'), ot);
       } else if (st.t === 'send') {
         main = h('input', { class: 'grow mono', value: st.text || '', spellcheck: 'false', placeholder: 'Eingabe, z.B. show version  ·  {{Passwort}} wird beim Start abgefragt  ·  \\x03 = Ctrl+C', oninput: (e) => { st.text = e.target.value; } });
         const en = h('input', { type: 'checkbox', onchange: (e) => { st.enter = e.target.checked; } }); en.checked = st.enter !== false;
@@ -565,8 +713,11 @@ function macroEditor(macro, { isNew, recorded, onSaved } = {}) {
   const add = (st) => { m.steps.push(st); render(); setTimeout(() => { const ins = $$('.macro-step input.grow', list); ins.length && ins[ins.length - 1].focus(); }, 0); };
   const body = h('div', { class: 'macro-form' },
     recorded ? h('p', { class: 'hint' }, 'Aufgezeichnet: vor jeder Eingabe wird auf den zuletzt angezeigten Prompt gewartet. Passwort-Eingaben wurden nicht gespeichert, sondern durch {{Passwort}} ersetzt und beim Start abgefragt. Prüfe die Schritte und passe Muster bei Bedarf an.') : null,
+    bannerFor ? h('p', { class: 'hint' }, tx('Banner-Makro für „{}“: läuft nach jedem Verbinden dieser Session, noch vor einem „Makro nach dem Verbinden“. Speichern hinterlegt es in der Session.').replace('{}', sessionTitle(bannerFor))) : null,
+    !bannerFor && bannerUsers.length ? h('p', { class: 'hint' }, tx('Banner-Makro der Sessions: {}').replace('{}', bannerUsers.map(sessionTitle).join(', '))) : null,
     field('Name', nameIn),
     h('div', { class: 'macro-confirm-opt' }, confirmChk, confirmText),
+    h('div', { class: 'macro-banner-opt' }, bannerChk),
     h('div', { class: 'macro-connect-opt' },
       h('span', { class: 'lbl' }, 'Vor dem Start verbinden'), connSel, whereSel),
     h('p', { class: 'hint macro-connect-hint' }, 'Mit gewählter Verbindung wird beim Start (Menü, ⇧⌘M, Verwaltung) zuerst diese gespeicherte Session geöffnet und das Makro darin ausgeführt – unabhängig vom aktiven Pane. Der erste Schritt sollte auf den Prompt warten (Zeitlimit großzügig wählen, es läuft ab Verbindungsbeginn). Beim Autostart einer Session und bei Auto-Antworten läuft das Makro wie bisher im auslösenden Pane.'),
@@ -585,6 +736,7 @@ function macroEditor(macro, { isNew, recorded, onSaved } = {}) {
     h('p', { class: 'hint' }, 'Schleifen: alle Schritte zwischen „Schleife“ und „Schleifenende“ laufen einmal je Wert, verschachteln ist möglich. Zahlen: 1,2,3 7-10 · 10-1 · 0-100/10 · 01-12 (mit Nullen). Texte: mit Komma getrennt, \\, für ein Komma im Wert. Im Rumpf {{Name}} = aktueller Wert, {{Name#}} = Durchlauf 1, 2, 3 … – auch in „Warten auf“. Die Werte dürfen selbst eine Variable enthalten (z.B. {{Ports}}), die beim Start abgefragt wird.'));
   const save = async () => {
     m.name = nameIn.value.trim() || 'Makro';
+    if (bannerChk.querySelector('input').checked) m.banner = true; else delete m.banner;
     m.confirm = confirmChk.querySelector('input').checked;
     if (m.confirm && confirmText.value.trim()) m.confirmText = confirmText.value.trim(); else delete m.confirmText;
     if (!m.confirm) delete m.confirm;
@@ -606,9 +758,9 @@ function macroEditor(macro, { isNew, recorded, onSaved } = {}) {
   };
   openModal({ title: isNew ? (recorded ? 'Aufgezeichnetes Makro speichern' : 'Neues Makro') : 'Makro bearbeiten', width: 820, body, buttons: [
     { label: recorded ? 'Verwerfen' : 'Abbrechen', click: () => { onSaved && onSaved(null); } },
-    { label: 'Speichern & ausführen', click: async () => { if (await save() === false) return false; setTimeout(() => runMacro(m, macroTargets()), 50); } },
+    bannerFor ? null : { label: 'Speichern & ausführen', click: async () => { if (await save() === false) return false; setTimeout(() => runMacro(m, macroTargets()), 50); } },
     { label: 'Speichern', cls: 'primary', click: save }
-  ]});
+  ].filter(Boolean)});
 }
 
 function macroManager() {
@@ -621,15 +773,20 @@ function macroManager() {
     if (!ms.length) box.appendChild(h('p', { class: 'hint' }, 'Noch keine Makros. Lege eines an oder zeichne eines auf (⇧⌘R in einem verbundenen Pane).'));
     for (const m of ms) {
       const auto = S.sessions.filter(s => s.macroId === m.id).length;
+      const bn = S.sessions.filter(s => s.bannerMacroId === m.id).length;
+      const bnTxt = bn ? ` · ${tx('Banner-Makro in {} Session' + (bn === 1 ? '' : 's')).replace('{}', bn)}` : m.banner ? ` · ${tx('Banner-Vorgabe')}` : '';
       box.appendChild(h('div', { class: 'macro-row' },
         h('span', { class: 'm-name' }, m.name),
-        h('span', { class: 'm-sub' }, `${m.steps.length} Schritte${m.connectId ? ` · verbindet zu ${macroSession(m) ? sessionTitle(macroSession(m)) : '(fehlt)'}` : ''}${m.confirm ? ' · mit Bestätigung' : ''}${auto ? ` · Autostart in ${auto} Session${auto === 1 ? '' : 's'}` : ''}`),
+        h('span', { class: 'm-sub' }, `${m.steps.length} Schritte${m.connectId ? ` · verbindet zu ${macroSession(m) ? sessionTitle(macroSession(m)) : '(fehlt)'}` : ''}${m.confirm ? ' · mit Bestätigung' : ''}${auto ? ` · Autostart in ${auto} Session${auto === 1 ? '' : 's'}` : ''}${bnTxt}`),
         h('button', { class: 'btn small', onclick: () => { modal.close(); setTimeout(() => runMacro(m, macroTargets()), 40); } }, '▶ Ausführen'),
         h('button', { class: 'btn small', onclick: () => { modal.close(); setTimeout(() => macroEditor(m, { onSaved: reopen }), 40); } }, 'Bearbeiten'),
         h('button', { class: 'btn small', onclick: async () => { const c = clone(m); c.id = uid('mac'); c.name += ' (Kopie)'; await saveMacros([...macroList(), c]); render(); } }, 'Duplizieren'),
         h('button', { class: 'btn small', onclick: async () => {
-          if (!(await confirmDialog('Makro löschen', `Makro „${m.name}“ wirklich löschen?`, 'Löschen'))) return;
-          await saveMacros(macroList().filter(x => x.id !== m.id)); render();
+          const users = S.sessions.filter(s => s.bannerMacroId === m.id);
+          if (!(await confirmDialog('Makro löschen', `Makro „${m.name}“ wirklich löschen?` + (users.length ? ' ' + tx('Es ist das Banner-Makro von {} Session(s), diese bestätigen das Banner danach nicht mehr automatisch.').replace('{}', users.length) : ''), 'Löschen'))) return;
+          await saveMacros(macroList().filter(x => x.id !== m.id));
+          if (users.length) { for (const s of users) delete s.bannerMacroId; await persistSessions(); }
+          render();
         } }, 'Löschen')));
     }
   };

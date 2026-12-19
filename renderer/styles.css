@@ -561,3 +561,9 @@ body.dragging-tab .pane .drop-overlay.show.move::after, body.dragging-pane .pane
 .share-known-row .hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-group { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 4px; }
 .share-form > .hint:first-child { margin-bottom: 10px; }
+/* Banner-Makro im Session-Editor */
+.banner-block .banner-row { display: flex; gap: 8px; align-items: center; }
+.banner-block .banner-row select { flex: 1; min-width: 0; }
+.banner-block .banner-row .btn { flex: none; white-space: nowrap; }
+.banner-block .banner-info { margin: 2px 0 8px; }
+.macro-banner-opt { margin: 4px 0 8px; }

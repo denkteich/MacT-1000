@@ -307,7 +307,7 @@ class SessionManager {
   resize(id, c, r) { const s = this.map.get(id); if (s && c > 0 && r > 0) { s.resize(c, r); if (this.tap) this.tap('resize', id, c, r); } }
   kill(id) { const s = this.map.get(id); if (s) { this.map.delete(id); s.kill(); } }
   rdpEmbedRect(id, rect) { const s = this.map.get(id); if (s && s.embedRect) s.embedRect(rect); }
-  rdpEmbedRefresh() { for (const s of this.map.values()) if (s.hwnd && s.embedRect) s.embedRect(s.rect); }
+  rdpEmbedRefresh() { for (const s of this.map.values()) if ((s.hwnd || s.ax) && s.embedRect) s.embedRect(s.rect); }
   rdpEmbedFocus(id) { const s = this.map.get(id); if (s && s.embedFocus) s.embedFocus(); }
   // Aktive Netzwerk-/Seriell-Verbindungen (für die Rückfrage beim Beenden)
   activeConnections() {

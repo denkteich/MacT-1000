@@ -1,6 +1,6 @@
 'use strict';
 /**
- * „Marvin Mode“: RDP-Fenster (mstsc) unter Windows über das Pane im MacT-1000-Fenster legen.
+ * „Marvin Mode“ – Rückfallweg, wenn das RDP-Steuerelement (rdp-ax.js) nicht verfügbar ist: RDP-Fenster (mstsc) unter Windows über das Pane im MacT-1000-Fenster legen.
  * Ein PowerShell-Hilfsprozess ruft user32 (EnumWindows, SetWindowLongPtr, SetWindowPos …) auf und
  * nimmt Befehle zeilenweise über stdin entgegen – ohne native Node-Module.
  *
@@ -13,7 +13,8 @@
  * Befehle:  find <tag> <pid>                 → "found <tag> <hwnd>" (0 = noch nicht da)
  *           embed <hwnd> <ownerHwnd>         → "embedded <hwnd>"
  *           move <hwnd> <x> <y> <w> <h>      (physische Bildschirm-Pixel)
- *           sized <hwnd>                     (Größenänderung fertig → Remote-Auflösung anpassen)
+ *           resize <hwnd> <x> <y> <w> <h>    (Größenänderung wie beim Ziehen am Rand → dynamische Auflösung)
+ *           probe <tag> <hwnd> <w> <h>       → "probed <tag> 1|0" (Unterfenster mit dieser Größe vorhanden?)
  *           hide <hwnd> | focus <hwnd>
  */
 const { spawn } = require('child_process');
@@ -35,12 +36,30 @@ public static class MactEmbed {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-  public static void Sized(IntPtr h) {
-    PostMessage(h, 0x0231, IntPtr.Zero, IntPtr.Zero); // WM_ENTERSIZEMOVE
-    PostMessage(h, 0x0232, IntPtr.Zero, IntPtr.Zero); // WM_EXITSIZEMOVE → mstsc passt die Remote-Auflösung an
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  static void Send(IntPtr h, uint msg) { IntPtr r; SendMessageTimeout(h, msg, IntPtr.Zero, IntPtr.Zero, 0x0002, 2000, out r); } // SMTO_ABORTIFHUNG
+  /** Größenänderung so melden, wie mstsc sie beim Ziehen am Fensterrand erlebt → dynamische Auflösung */
+  public static void Resize(IntPtr h, int x, int y, int w, int hh) {
+    Send(h, 0x0231); // WM_ENTERSIZEMOVE
+    SetWindowPos(h, IntPtr.Zero, x, y, Math.Max(w - 8, 1), Math.Max(hh - 8, 1), 0x0010 | 0x0004);
+    SetWindowPos(h, IntPtr.Zero, x, y, Math.Max(w, 1), Math.Max(hh, 1), 0x0040 | 0x0010 | 0x0004);
+    Send(h, 0x0232); // WM_EXITSIZEMOVE
   }
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  /** Gibt es ein sichtbares Unterfenster mit genau dieser Größe (= Ausgabe der Sitzung in alter Auflösung)? */
+  public static bool HasChildOfSize(IntPtr h, int w, int hh) {
+    bool hit = false;
+    EnumChildWindows(h, delegate (IntPtr c, IntPtr l) {
+      if (!IsWindowVisible(c)) return true;
+      RECT r; if (!GetWindowRect(c, out r)) return true;
+      int cw = r.Right - r.Left, ch = r.Bottom - r.Top;
+      if (Math.Abs(cw - w) <= 1 && Math.Abs(ch - hh) <= 1) { hit = true; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return hit;
+  }
   public static long Find(uint pid, string cls) {
     IntPtr found = IntPtr.Zero;
     EnumWindows(delegate (IntPtr h, IntPtr l) {
@@ -94,7 +113,8 @@ while ($true) {
       'find'  { $h = [MactEmbed]::Find([uint32]$p[2], 'TscShellContainerClass'); [Console]::Out.WriteLine("found $($p[1]) $h") }
       'embed' { [MactEmbed]::Embed([IntPtr][Int64]$p[1], [IntPtr][Int64]$p[2]); [Console]::Out.WriteLine("embedded $($p[1])") }
       'move'  { [MactEmbed]::Move([IntPtr][Int64]$p[1], [int]$p[2], [int]$p[3], [int]$p[4], [int]$p[5]) }
-      'sized' { [MactEmbed]::Sized([IntPtr][Int64]$p[1]) }
+      'resize' { [MactEmbed]::Resize([IntPtr][Int64]$p[1], [int]$p[2], [int]$p[3], [int]$p[4], [int]$p[5]) }
+      'probe' { $r = [MactEmbed]::HasChildOfSize([IntPtr][Int64]$p[2], [int]$p[3], [int]$p[4]); [Console]::Out.WriteLine("probed $($p[1]) $(if ($r) { 1 } else { 0 })") }
       'hide'  { [void][MactEmbed]::ShowWindow([IntPtr][Int64]$p[1], 0) }
       'focus' { [void][MactEmbed]::SetForegroundWindow([IntPtr][Int64]$p[1]) }
     }
@@ -119,6 +139,7 @@ function getHelper() {
       const line = h.buf.slice(0, i).trim(); h.buf = h.buf.slice(i + 1);
       const [cmd, tag, val] = line.split(' ');
       if (cmd === 'found') { const w = h.waiters.get('f' + tag); if (w) { h.waiters.delete('f' + tag); w(val); } }
+      else if (cmd === 'probed') { const w = h.waiters.get('p' + tag); if (w) { h.waiters.delete('p' + tag); w(val === '1'); } }
       else if (cmd === 'embedded') { const w = h.waiters.get('e' + tag); if (w) { h.waiters.delete('e' + tag); w(true); } }
     }
   });
@@ -152,7 +173,8 @@ async function waitForWindow(pid, { timeoutMs = 120000, cancelled = () => false 
 
 async function embed(hwnd, ownerHwnd) { return ask('e' + hwnd, `embed ${hwnd} ${ownerHwnd}`); }
 function move(hwnd, r) { getHelper().send(`move ${hwnd} ${Math.round(r.x)} ${Math.round(r.y)} ${Math.round(r.w)} ${Math.round(r.h)}`); }
-function sized(hwnd) { getHelper().send(`sized ${hwnd}`); }
+function resize(hwnd, r) { getHelper().send(`resize ${hwnd} ${Math.round(r.x)} ${Math.round(r.y)} ${Math.round(r.w)} ${Math.round(r.h)}`); }
+async function probe(hwnd, w, h) { const tag = String(++tagSeq); return !!(await ask('p' + tag, `probe ${tag} ${hwnd} ${Math.round(w)} ${Math.round(h)}`, 5000)); }
 function hide(hwnd) { getHelper().send(`hide ${hwnd}`); }
 function focus(hwnd) { getHelper().send(`focus ${hwnd}`); }
 function shutdown() { if (helper) { try { helper.proc.kill(); } catch (_) {} helper = null; } }
@@ -163,4 +185,4 @@ function hwndOf(win) {
   return b.length >= 8 ? b.readBigUInt64LE(0).toString() : String(b.readUInt32LE(0));
 }
 
-module.exports = { waitForWindow, embed, move, sized, hide, focus, shutdown, hwndOf, getHelper, PS };
+module.exports = { waitForWindow, embed, move, resize, probe, hide, focus, shutdown, hwndOf, getHelper, PS };

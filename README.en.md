@@ -23,8 +23,8 @@ The user interface is available in **English** and **German** – menus, dialogs
 ## Installation on macOS
 
 1. Unzip the matching ZIP file:
-   - `MacT-1000-1.9.10-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.10-x64-mac.zip` – Intel Macs
+   - `MacT-1000-1.9.17-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.17-x64-mac.zip` – Intel Macs
 2. Drag `MacT-1000.app` to `/Applications`.
 3. The app is ad-hoc signed but not notarized by Apple. Before the first start, run once in Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64-bit). Two variants:
 
 | | Installable (setup) | Portable |
 |---|---|---|
-| File | `MacT-1000-1.9.10-setup.exe` | `MacT-1000-1.9.10-portable.exe` |
+| File | `MacT-1000-1.9.17-setup.exe` | `MacT-1000-1.9.17-portable.exe` |
 | Installation | Wizard (English/German); default folder `%LOCALAPPDATA%\Programs\MacT-1000`, folder selectable; Start menu and desktop shortcut | none – copy the EXE anywhere (e.g. `C:\Tools`, USB stick) and start it |
 | Administrator rights | not required (installs for the current user only) | not required |
 | `mact1000://` links | registered during installation (former `wint1000://` links as well) | in the "External calls" window → "Set up links for this EXE" |
@@ -85,7 +85,7 @@ Features and user interface are the same as on macOS. Differences:
 | RDP | macOS: starts "Windows App" (Microsoft, App Store) with a generated .rdp file, or FreeRDP (`brew install freerdp`, password prompt in the pane). Windows: `mstsc.exe`. Resolution, multi-monitor, clipboard, drives, RD Gateway, admin session |
 | Split panes | Every pane can be split vertically (side by side) and horizontally (one above the other) as often as you like; drag the divider with the mouse (double-click = 50/50), maximize a pane, distribute evenly, move a pane to a new tab. Rearrange tabs and panes by drag & drop (see below) |
 | Multi-Input | Keystrokes go to all selected panes at the same time – across tabs. Include/exclude per pane via the ⇶ symbol. Selected panes have an orange border |
-| Macros | Sequences "wait for output → send input", created manually or recorded, variables asked for at start, loops over numbers (1,2,3 7-10) or texts, autostart after connecting, execution on several panes; auto-responses to specific output (see below) |
+| Macros | Sequences "wait for output → send input", created manually or recorded, variables asked for at start, loops over numbers (1,2,3 7-10) or texts, autostart after connecting, banner confirmation before login (Palo Alto etc.), execution on several panes; auto-responses to specific output (see below) |
 | Multi-Paste | Send text/commands to selected panes: as a block (bracketed paste) or line by line with a delay, placeholders `{{name}}`, `{{host}}`, `{{user}}`, `{{n}}`, history of the last 20 entries |
 | Sharing panes | Share a pane with other computers running MacT-1000 (pane menu → "Share session…"): encrypted via SSH, password, read only or write after approval, expiry, viewer list with disconnect; viewers connect via Quick Connect `share host` (see below) |
 | Session management | Sidebar with folders and subfolders of any depth (right-click → "New folder…" / "New subfolder…", move sessions and folders by drag & drop), colors, filter; passwords stored encrypted; export/import of the entire configuration; optional shared configuration on a network drive for all computers (see below) |
@@ -113,6 +113,13 @@ Use **File → Import session export** to open the text-based configuration expo
 To import passwords, include saved passwords and credentials when creating the full export. Enter the master password only in the local import dialog and click **Preview import**. Only unambiguously matched credentials are imported, and only if encrypted password storage is available. Without the master password, only sessions are imported. The export format cannot reliably verify the master password; check the login after importing. External RDP clients may still prompt for a password separately.
 
 Registry data, fully encrypted containers, application settings, commands, key files and jump hosts are not imported. Treat the full export as sensitive and do not share it.
+
+## Importing mRemoteNG and RDP files (from 1.9.16)
+
+Menu **File → Import mRemoteNG / RDP files…** or in the settings (⚙). One mRemoteNG configuration (`confCons.xml`) and any number of `.rdp` files can be selected at once. A preview shows all detected connections; existing ones are skipped.
+
+- **mRemoteNG** (target folder `mremoteng_import`): folder structure, SSH, Telnet, RAW (as Telnet without negotiation) and RDP connections with user, domain and port; for RDP also gateway, admin session, drives, audio, clipboard and resolution. Values inherited from folders are taken into account. Passwords are decrypted (AES-GCM, older files AES-CBC) and stored encrypted in MacT-1000. If a custom master password is set in mRemoteNG (also for fully encrypted files), enter it in the dialog; a wrong one is detected. Without the master password, the connections are imported without passwords. Other protocols (VNC, HTTP, ICA …) are skipped.
+- **RDP files** (target folder `rdp_import`): host, port, user, domain, gateway, resolution, multiple monitors, clipboard, audio, drives, admin session and certificate check. Passwords stored in `.rdp` files are bound to the Windows account and are not imported.
 
 ## Importing sessions from CSV (from 1.7.0)
 
@@ -204,7 +211,7 @@ Notes:
 3. Settings, sessions, macros and shortcuts are kept. After the restart MacT-1000 reports "updated from … to …"; if the installation fails, the last lines of `%APPDATA%\MacT-1000\updates\install.log` are shown.
 4. To turn it off: Settings → "Ask about new versions …". Then only the notice remains.
 
-Coming from 1.9.9 or older, install 1.9.10 once by hand as before; from then on updates are automatic.
+Coming from 1.9.11 or older, install the current version (1.9.12 or newer) once by hand as before (in 1.9.10 and 1.9.11 the installer did not start during the automatic update on computers that block PowerShell scripts); from then on updates are automatic.
 
 **Portable EXE – notice only:** **Download** starts the download of `MacT-1000-<version>-portable.exe` in the default browser. Then quit MacT-1000 and replace the old EXE with the new one. If the file is missing from the release, the release page opens instead.
 
@@ -492,7 +499,7 @@ Macros send input depending on the terminal output – e.g. login on a switch, c
 
 | Step | Effect |
 |---|---|
-| Wait for output | Pauses until the text appears in the output (optionally a regular expression). Timeout in seconds (0 = unlimited), then abort or continue |
+| Wait for output | Pauses until the text appears in the output (optionally a regular expression; "flexible" = spaces and line breaks may differ, case is ignored). Timeout in seconds (0 = unlimited), then abort or continue |
 | Send | Sends text to the session, optionally with Enter. Escape characters: `\r` `\n` `\t` `\e` (Esc) `\xHH` (e.g. `\x03` = Ctrl+C) |
 | Pause | Waits a fixed time in milliseconds |
 
@@ -515,6 +522,13 @@ Macros send input depending on the terminal output – e.g. login on a switch, c
 **Run:** Macros → ▶ Name (or ⇧⌘M / Alt+Shift+M). If Multi-Input is active with several panes, the macro runs in all selected panes at the same time. A running macro is shown with progress in the pane header – clicking it or ⌘. (Ctrl+.) stops it.
 
 **Autostart:** in the session dialog choose a macro under "Macro after connecting" – it starts automatically on every (re)connection of this session, e.g. for login and basic configuration.
+
+**Confirm banner before login (from 1.9.16, as a macro from 1.9.17):** Some devices require a confirmation before login, e.g. Palo Alto: `Do you accept and acknowledge the statement above ? (yes/no) :` → `yes`. In the session editor of SSH, Telnet and serial sessions, choose under **"Confirm banner before login"**:
+- **Palo Alto** (preset) or an existing banner macro,
+- **Enter manually…**: enter the prompt and the answer,
+- **Record on first connection…**: on the next connection, recording starts while the connection is being set up. Answer the prompt as usual (several steps are possible), then stop with ⇧⌘R (Windows: Alt+Shift+R) or by clicking "● Recording" and save the macro.
+
+Saving turns this into a **banner macro** (named "Banner: …") that is stored in the session and runs after every connection – before any "Macro after connecting", which starts afterwards. Identical prompts share one macro, e.g. the Palo Alto preset becomes "Banner: Palo Alto". Banner macros are listed under **Macros** and can be edited there or in the session editor with **"Edit macro…"**. Custom and recorded banner macros are offered as further presets for all sessions; in the macro editor this is controlled by "Offer as banner macro in the session editor". The first wait step has a timeout of 120 s from the start of the connection and is "flexible" (spaces, line breaks and case may differ). Banner prompts from 1.9.16 (auto-replies there) are converted into banner macros automatically when 1.9.17 starts for the first time.
 
 **Auto-responses:** Macros → Auto-responses… rules "if the output contains X → send Y" (or start a macro), permanently active in all or selected sessions (filter on parts of name/host/folder, several separated by commas). Examples: `--More--` → space without Enter, `(yes/no)?` → `yes`. A rule that triggers more than 25 times in 10 seconds is paused for the pane (protection against endless loops).
 

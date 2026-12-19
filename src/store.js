@@ -108,7 +108,7 @@ const { maxVer, isNewer } = require('./version');
 const configIO = require('./config-io');
 
 // immer gemeinsam (sobald ein Netzordner gewählt ist)
-const ALWAYS_SHARED = ['macros', 'triggers', 'sessionFolders', 'configBackupKeep'];
+const ALWAYS_SHARED = ['macros', 'triggers', 'bannerPresets', 'sessionFolders', 'configBackupKeep'];
 // niemals gemeinsam – gehören zum jeweiligen Rechner
 const LOCAL_ONLY = new Set(['language', 'windowWidth', 'windowHeight', 'sidebarWidth', 'sidebarVisible', 'topbarVisible', 'rdpMode', 'downloadDir', 'defaultShell',
   'loadKeychainKeys', 'updateCheck', 'autoUpdate', 'extAllow', 'extDistribute', 'extTrusted', 'copySelV1523', 'tftpDir', 'tftpPort', 'tftpHost', 'tftpAllowWrite', 'tftpOverwrite', 'servers', 'sharedDir', 'sharedAllSettings', 'sharedTeamPassEnc', 'sharedTeamPass',

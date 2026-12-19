@@ -345,6 +345,7 @@ function buildMenu() {
       { label: 'Konfiguration importieren…', click: () => send('importConfig') },
       { label: 'Sessions aus CSV importieren…', click: () => send('importCsv') },
       { id: 'importSessionExport', label: `Sitzungsexport importieren (.${SESSION_EXPORT_EXTENSION})…`, click: () => send('importSessionExport') },
+      { label: 'mRemoteNG / RDP-Dateien importieren…', click: () => send('importConnections') },
       { label: 'Netzwerk-Konfiguration (gemeinsam nutzen)…', click: () => send('sharedConfig') },
       { label: 'Nur Adressbuch exportieren (ohne Passwörter)…', click: exportSessions }
     ]},
@@ -620,6 +621,87 @@ ipcMain.handle('xi:apply', async () => {
     sessionImportBusy = false;
   }
 });
+// ---------- Import aus mRemoteNG (confCons.xml) und .rdp-Dateien ----------
+const connImport = require('./conn-import');
+let pendingConnImport = null;
+let connImportBusy = false;
+const secureStorageOk = () => {
+  try { return safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'); }
+  catch (_) { return false; }
+};
+ipcMain.handle('ci:pick', async () => {
+  pendingConnImport = null;
+  try {
+    const r = await dialog.showOpenDialog(win, {
+      title: 'mRemoteNG-Konfiguration oder RDP-Dateien importieren', properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'mRemoteNG / RDP', extensions: ['xml', 'rdp'] },
+        { name: 'mRemoteNG (confCons.xml)', extensions: ['xml'] },
+        { name: 'Remotedesktop (.rdp)', extensions: ['rdp'] },
+        { name: 'Alle Dateien', extensions: ['*'] }
+      ]
+    });
+    if (r.canceled || !r.filePaths.length) return { canceled: true };
+    if (r.filePaths.length > 500) return { error: 'Bitte höchstens 500 Dateien auf einmal wählen.' };
+    const files = [];
+    for (const fp of r.filePaths) {
+      const st = fs.statSync(fp);
+      if (!st.isFile() || st.size > 20 * 1024 * 1024) return { error: `Datei nicht lesbar oder größer als 20 MB: ${path.basename(fp)}` };
+      const { text } = decodeText(fs.readFileSync(fp));
+      files.push({ name: path.basename(fp), text, rdp: /\.rdp$/i.test(fp) || /^\s*full address:s:/im.test(text) });
+    }
+    const xml = files.filter(f => !f.rdp);
+    pendingConnImport = { files, sessions: null };
+    return {
+      name: files.length === 1 ? files[0].name : `${files.length} Dateien`,
+      folder: [xml.length ? connImport.MRNG_FOLDER : null, files.length > xml.length ? connImport.RDP_FOLDER : null].filter(Boolean).join(', '),
+      mremoteng: xml.length > 0
+    };
+  } catch (_) { return { error: 'Datei konnte nicht gelesen werden.' }; }
+});
+ipcMain.handle('ci:analyze', (_e, master = '') => {
+  const p = pendingConnImport;
+  if (!p || typeof master !== 'string' || master.length > 4096) return { error: 'Datei konnte nicht gelesen werden.' };
+  const r = { recognized: false, sessions: [], skipped: 0, encrypted: 0, failed: false, unmatched: 0, masterNeeded: false, rdpPasswords: 0 };
+  for (const f of p.files.filter(x => !x.rdp)) {
+    const x = connImport.analyzeMremoteng(f.text, master);
+    if (!x.recognized) { r.skipped++; continue; }
+    r.recognized = true; r.sessions.push(...x.sessions); r.skipped += x.skipped; r.encrypted += x.encrypted;
+    r.failed = r.failed || x.failed; r.unmatched += x.unmatched; r.masterNeeded = r.masterNeeded || x.masterNeeded;
+  }
+  const rdp = connImport.analyzeRdpFiles(p.files.filter(x => x.rdp));
+  if (rdp.recognized) r.recognized = true;
+  r.sessions.push(...rdp.sessions); r.skipped += rdp.skipped; r.rdpPasswords = rdp.encrypted;
+  p.sessions = r.recognized && !r.failed ? r.sessions : null;
+  const fresh = sessImport.newSessions(r.sessions, store.getSessions());
+  return {
+    recognized: r.recognized, failed: r.failed, encrypted: r.encrypted, unmatched: r.unmatched, masterNeeded: r.masterNeeded, rdpPasswords: r.rdpPasswords,
+    skipped: r.skipped, duplicates: r.sessions.length - fresh.length, count: fresh.length, verified: true,
+    passwords: fresh.filter(s => !!s.password).length, encryptedStorage: secureStorageOk(),
+    preview: fresh.slice(0, 60).map(s => ({ name: s.name, folder: s.folder, type: s.type, target: s.host || s.path, hasPassword: !!s.password }))
+  };
+});
+ipcMain.handle('ci:cancel', () => { pendingConnImport = null; });
+ipcMain.handle('ci:apply', async () => {
+  const p = pendingConnImport;
+  if (connImportBusy || !p?.sessions) return { error: 'Bitte zuerst die Importvorschau prüfen.' };
+  pendingConnImport = null;
+  connImportBusy = true;
+  try {
+    const existing = store.getSessions();
+    const fresh = sessImport.newSessions(p.sessions, existing).map(s => ({ ...s, id: randomUUID() }));
+    if (!fresh.length) return { count: 0, folders: [] };
+    const protect = new Set(fresh.filter(s => s.password).map(s => s.id));
+    if (protect.size && !secureStorageOk()) return { error: 'Verschlüsselter Passwortspeicher nicht verfügbar.' };
+    const r = await store.saveSessions([...existing, ...fresh], { protect });
+    if (!r.ok && !r.pending) return { error: 'Import konnte nicht gespeichert werden.' };
+    return { count: fresh.length, folders: [...new Set(fresh.map(s => s.folder))], pending: !!r.pending };
+  } catch (e) {
+    return { error: e?.message === 'IMPORT_SECURE_STORAGE' ? 'Verschlüsselter Passwortspeicher nicht verfügbar.' : 'Import konnte nicht gespeichert werden.' };
+  } finally {
+    connImportBusy = false;
+  }
+});
 ipcMain.handle('csv:saveTemplate', async (_e, text) => {
   const r = await dialog.showSaveDialog(win, { title: 'CSV-Vorlage speichern', defaultPath: path.join(app.getPath('documents'), 'mact1000-sessions-vorlage.csv'), filters: [{ name: 'CSV', extensions: ['csv'] }] });
   if (r.canceled || !r.filePath) return { canceled: true };
@@ -659,6 +741,8 @@ const askRenderer = (q) => new Promise((resolve) => {
 sessions.rdpEnv = {
   mode: () => (store.getSettings().rdpMode === 'internal' ? 'internal' : 'external'),
   parentHwnd: IS_WIN ? () => (win && !win.isDestroyed() ? require('./rdp-embed').hwndOf(win) : null) : null,
+  // Windows-Skalierung des Bildschirms mit dem Hauptfenster (1.5 = 150 %) – für die Auflösung der RDP-Sitzung
+  scale: () => (win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()).scaleFactor : 1),
   // CSS-Pixel im Fensterinhalt → physische Bildschirm-Pixel (null, wenn minimiert/unsichtbar)
   toScreen: (r) => {
     if (!win || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return null;
