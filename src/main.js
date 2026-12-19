@@ -502,7 +502,8 @@ ipcMain.handle('config:export', async (_e, { includePasswords, passphrase, ui } 
   const data = configIO.buildExport({
     sessions: store.getSessions(), settings: Object.fromEntries(Object.entries(store.getSettings()).filter(([k]) => !k.startsWith('shared'))), ui,
     includePasswords: !!includePasswords, passphrase, appVersion: store.appVersion(),
-    folderPasswords: includePasswords ? store.getFolderPasswords() : {}
+    folderPasswords: includePasswords ? store.getFolderPasswords() : {},
+    sessionPasswords: includePasswords ? store.getSessionPasswords() : {}
   });
   const stamp = new Date().toISOString().slice(0, 10);
   const r = await dialog.showSaveDialog(win, {
@@ -529,6 +530,9 @@ ipcMain.handle('config:applyImport', async (_e, { mode = 'merge', sessions = tru
   const fpw = configIO.folderSecrets(passwords);
   if (sessions && Object.keys(fpw).length) store.saveFolderPasswords(mode === 'replace' ? fpw : { ...store.getFolderPasswords(), ...fpw });
   res.folderPasswords = Object.keys(fpw).length;
+  // weitere Passwörter der Sessions (für Makros)
+  const spw = configIO.sessionPwSecrets(passwords);
+  if (sessions && Object.keys(spw).length) store.saveSessionPasswords(mode === 'replace' ? spw : { ...store.getSessionPasswords(), ...spw });
   if (sessions) {
     const m = configIO.mergeSessions(store.getSessions(), p.sessions, { mode, passwords });
     await store.saveSessions(m.list);
@@ -824,6 +828,8 @@ ipcMain.handle('store:saveSessions', (_e, list) => store.saveSessions(list, { fr
 ipcMain.handle('store:deleteSessionFolder', (_e, folder, ids, folders) => store.deleteSessionFolder(folder, ids, folders));
 ipcMain.handle('store:getFolderPasswords', () => store.getFolderPasswords());
 ipcMain.handle('store:saveFolderPasswords', (_e, map) => store.saveFolderPasswords(map));
+ipcMain.handle('store:getSessionPasswords', () => store.getSessionPasswords());
+ipcMain.handle('store:saveSessionPasswords', (_e, map) => store.saveSessionPasswords(map));
 ipcMain.handle('store:getSettings', () => store.getSettings({ trackView: true }));
 ipcMain.handle('store:saveSettings', async (_e, s, patch) => {
   const r = await store.saveSettings(s, { patch: patch || null, fromView: true });

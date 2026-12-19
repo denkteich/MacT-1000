@@ -23,8 +23,8 @@ The user interface is available in **English** and **German** – menus, dialogs
 ## Installation on macOS
 
 1. Unzip the matching ZIP file:
-   - `MacT-1000-1.9.18-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.18-x64-mac.zip` – Intel Macs
+   - `MacT-1000-1.9.19-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.19-x64-mac.zip` – Intel Macs
 2. Drag `MacT-1000.app` to `/Applications`.
 3. The app is ad-hoc signed but not notarized by Apple. Before the first start, run once in Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64-bit). Two variants:
 
 | | Installable (setup) | Portable |
 |---|---|---|
-| File | `MacT-1000-1.9.18-setup.exe` | `MacT-1000-1.9.18-portable.exe` |
+| File | `MacT-1000-1.9.19-setup.exe` | `MacT-1000-1.9.19-portable.exe` |
 | Installation | Wizard (English/German); default folder `%LOCALAPPDATA%\Programs\MacT-1000`, folder selectable; Start menu and desktop shortcut | none – copy the EXE anywhere (e.g. `C:\Tools`, USB stick) and start it |
 | Administrator rights | not required (installs for the current user only) | not required |
 | `mact1000://` links | registered during installation (former `wint1000://` links as well) | in the "External calls" window → "Set up links for this EXE" |
@@ -85,7 +85,7 @@ Features and user interface are the same as on macOS. Differences:
 | RDP | macOS: starts "Windows App" (Microsoft, App Store) with a generated .rdp file, or FreeRDP (`brew install freerdp`, password prompt in the pane). Windows: `mstsc.exe`. Resolution, multi-monitor, clipboard, drives, RD Gateway, admin session |
 | Split panes | Every pane can be split vertically (side by side) and horizontally (one above the other) as often as you like; drag the divider with the mouse (double-click = 50/50), maximize a pane, distribute evenly, move a pane to a new tab. Rearrange tabs and panes by drag & drop (see below) |
 | Multi-Input | Keystrokes go to all selected panes at the same time – across tabs. Include/exclude per pane via the ⇶ symbol. Selected panes have an orange border |
-| Macros | Sequences "wait for output → send input", created manually or recorded, variables asked for at start, loops over numbers (1,2,3 7-10) or texts, autostart after connecting, banner confirmation before login (Palo Alto etc.), execution on several panes; auto-responses to specific output (see below) |
+| Macros | Sequences "wait for output → send input", created manually or recorded, variables asked for at start, session passwords as variables ({{Password}}, further ones per session), loops over numbers (1,2,3 7-10) or texts, autostart after connecting, banner confirmation before login (Palo Alto etc.), execution on several panes; auto-responses to specific output (see below) |
 | Multi-Paste | Send text/commands to selected panes: as a block (bracketed paste) or line by line with a delay, placeholders `{{name}}`, `{{host}}`, `{{user}}`, `{{n}}`, history of the last 20 entries |
 | Sharing panes | Share a pane with other computers running MacT-1000 (pane menu → "Share session…"): encrypted via SSH, password, read only or write after approval, expiry, viewer list with disconnect; viewers connect via Quick Connect `share host` (see below) |
 | Session management | Sidebar with folders and subfolders of any depth (right-click → "New folder…" / "New subfolder…", move sessions and folders by drag & drop), colors, filter; passwords stored encrypted; export/import of the entire configuration; optional shared configuration on a network drive for all computers (see below) |
@@ -509,6 +509,13 @@ Macros send input depending on the terminal output – e.g. login on a switch, c
 **Confirm before starting:** tick "Confirm before starting" in the macro editor, optionally with your own notice text (e.g. "Caution: reloads the configuration"). Before every start a dialog then shows the target pane(s) and a preview of the steps; only after "Run" is anything sent. This also applies to autostart after connecting and to macros started by an auto-response – there the output is already read, but nothing is sent before confirmation. With several Multi-Input panes you are asked once for all.
 
 **Variables:** `{{Name}}` in the send text is asked for at start (names containing "Pass", "Kennwort", "PIN", "Token" as a hidden field). The values are not stored.
+
+**Session passwords (from 1.9.19):** When a macro runs in a pane of a saved session, MacT-1000 fills in its passwords without asking at start:
+- `{{Password}}` (German interface: `{{Passwort}}`, both work) is the saved password of the SSH or Telnet session, otherwise the default password of its folder. Recorded macros containing `{{Password}}` therefore run without a prompt.
+- **Further passwords** are entered in the session editor under **"Passwords for macros"** with their own name, e.g. `Enable` → `{{Enable}}` in the macro. This works for SSH, Telnet, serial sessions, local shells and custom commands. Without a session password of its own (serial, local), a further password may also be called `Password`, e.g. for the console login.
+- Like the folder passwords, the further passwords are stored **encrypted on this computer only** (`session-passwords.json`, keychain or DPAPI), not in the network configuration. A configuration export with passwords contains them encrypted. Duplicating a session copies them.
+- Each pane only gets the passwords of its own session. If a macro runs in several panes via Multi-Input and a value is missing in one of them, it is asked for once (hidden) and used only there.
+- Anything no session provides is asked for at start as before. To be asked despite a saved password, use a different name in the macro, e.g. `{{New password}}`.
 
 **Loops:** in the macro editor add "+ Loop" (or change a step to "Loop" / "End of loop"). All steps between "Loop" and "End of loop" run once per value; ↑/↓ move steps into or out of the loop, the editor indents the body. Loops can be nested.
 

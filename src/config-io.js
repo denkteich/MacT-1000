@@ -58,7 +58,19 @@ function folderSecrets(passwords) {
   return out;
 }
 
-function buildExport({ sessions = [], settings = {}, ui = {}, includePasswords = false, passphrase = '', appVersion = '', folderPasswords = {} }) {
+/** Weitere Passwörter der Sessions (für Makros) aus entschlüsselten Export-Geheimnissen: Schlüssel „sessionpw:<ID>“ */
+const SESSION_PW_PREFIX = 'sessionpw:';
+function sessionPwSecrets(passwords) {
+  const out = {};
+  for (const [k, v] of Object.entries(passwords || {})) {
+    if (!k.startsWith(SESSION_PW_PREFIX) || !Array.isArray(v)) continue;
+    const list = v.filter(x => x && typeof x.name === 'string' && typeof x.password === 'string' && x.password).map(x => ({ name: x.name, password: x.password }));
+    if (list.length) out[k.slice(SESSION_PW_PREFIX.length)] = list;
+  }
+  return out;
+}
+
+function buildExport({ sessions = [], settings = {}, ui = {}, includePasswords = false, passphrase = '', appVersion = '', folderPasswords = {}, sessionPasswords = {} }) {
   const out = {
     format: FORMAT,
     formatVersion: FORMAT_VERSION,
@@ -79,6 +91,12 @@ function buildExport({ sessions = [], settings = {}, ui = {}, includePasswords =
     for (const s of sessions) if (s && s.id && s.password) secrets[s.id] = s.password;
     // Standard-Passwörter der Ordner: Schlüssel „folder:<Pfad>“
     for (const [f, pw] of Object.entries(folderPasswords || {})) if (f && pw) secrets[FOLDER_PREFIX + f] = pw;
+    // weitere Passwörter der Sessions (für Makros): Schlüssel „sessionpw:<ID>“
+    const ids = new Set(sessions.filter(s => s && s.id).map(s => s.id));
+    for (const [id, list] of Object.entries(sessionPasswords || {})) {
+      const l = Array.isArray(list) ? list.filter(x => x && x.name && x.password).map(x => ({ name: x.name, password: x.password })) : [];
+      if (ids.has(id) && l.length) secrets[SESSION_PW_PREFIX + id] = l;
+    }
     out.secretsCount = Object.keys(secrets).length;
     out.secrets = encryptSecrets(secrets, passphrase);
   }
@@ -141,4 +159,4 @@ function mergeSessions(existing, imported, { mode = 'merge', passwords = {} } = 
   return { list, added, updated };
 }
 
-module.exports = { folderSecrets, FOLDER_PREFIX, buildExport, parseImport, summary, mergeSessions, encryptSecrets, decryptSecrets, FORMAT };
+module.exports = { folderSecrets, FOLDER_PREFIX, sessionPwSecrets, SESSION_PW_PREFIX, buildExport, parseImport, summary, mergeSessions, encryptSecrets, decryptSecrets, FORMAT };

@@ -5,6 +5,7 @@ const S = {
   settings: {},
   sessions: [],
   folderPw: {},          // Ordnerpfad -> Standard-Passwort (entschlüsselt, nur im Speicher)
+  sessionPw: {},         // Session-ID -> weitere Passwörter für Makros [{ name, password }] (entschlüsselt, nur im Speicher)
   tabs: [],
   activeTabId: null,
   panes: new Map(),      // paneId -> Pane
@@ -1502,7 +1503,19 @@ async function moveFolderInto(src, target) {
 }
 
 /* ---------- Standard-Passwort pro Ordner ---------- */
-async function loadFolderPw() { try { S.folderPw = (await api.getFolderPasswords()) || {}; } catch (_) { S.folderPw = {}; } }
+async function loadFolderPw() {
+  try { S.folderPw = (await api.getFolderPasswords()) || {}; } catch (_) { S.folderPw = {}; }
+  try { S.sessionPw = (await api.getSessionPasswords()) || {}; } catch (_) { S.sessionPw = {}; } // weitere Passwörter für Makros
+}
+/** Weitere Passwörter einer Session setzen (leer = entfernen) und speichern; Einträge gelöschter Sessions fallen weg */
+async function saveSessionPw(id, list) {
+  const map = {};
+  const ids = new Set(S.sessions.map(s => s.id));
+  for (const [k, v] of Object.entries(S.sessionPw || {})) if (ids.has(k) && k !== id) map[k] = v;
+  if (id && Array.isArray(list) && list.length) map[id] = list;
+  S.sessionPw = map;
+  try { await api.saveSessionPasswords(map); } catch (e) { toast(errMsg(e), 5000); }
+}
 async function saveFolderPw() { try { await api.saveFolderPasswords(S.folderPw || {}); } catch (e) { toast(errMsg(e), 5000); } }
 /** nächster Ordner (von innen nach außen) mit Standard-Passwort → { folder, password } */
 function folderPwFor(folder) {
@@ -1669,7 +1682,7 @@ function renderSidebar() {
         { label: 'Bearbeiten…', click: () => editSession(s) },
         { label: 'In Ordner verschieben…', click: () => moveToFolderDialog(s) },
         { label: 'Neuer Ordner…', click: () => newFolderDialog() },
-        { label: 'Duplizieren', click: () => { const c = clone(s); delete c.id; c.name = (c.name || tx(sessionTitle(s))) + tx(' (Kopie)'); saveSession(c); } },
+        { label: 'Duplizieren', click: () => { const c = clone(s); delete c.id; c.name = (c.name || tx(sessionTitle(s))) + tx(' (Kopie)'); const n = saveSession(c); if (S.sessionPw[s.id]) saveSessionPw(n.id, clone(S.sessionPw[s.id])); } },
         { label: 'Löschen', click: async () => { if (await confirmDialog('Session löschen', `„${sessionTitle(s)}“ wirklich löschen?`, 'Löschen')) { S.sessions = S.sessions.filter(x => x.id !== s.id); persistSessions(); } } }
       ]);
     });

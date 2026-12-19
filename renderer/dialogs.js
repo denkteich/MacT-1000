@@ -221,6 +221,56 @@ function bannerBlock(cfg) {
     info, detail);
 }
 
+/**
+ * Weitere Passwörter der Session für Makros: Liste { name, password }, in Makros dieser Session als {{Name}}.
+ * Das gespeicherte Passwort der Session (SSH, Telnet) ist dort {{Passwort}}. Gespeichert verschlüsselt nur auf
+ * diesem Rechner (S.sessionPw → session-passwords.json, wie die Ordner-Passwörter).
+ */
+const MACRO_PW_TYPES = ['ssh', 'telnet', 'serial', 'local', 'command'];
+const MAIN_PW_NAMES = ['passwort', 'password'];
+function macroPwBlock(cfg) {
+  const src = cfg._macroPw !== undefined ? cfg._macroPw : ((cfg.id && S.sessionPw && S.sessionPw[cfg.id]) || []);
+  const list = src.map(x => ({ ...x }));
+  const hasMain = ['ssh', 'telnet'].includes(cfg.type);
+  const rows = h('div', { class: 'macro-pw-rows' });
+  const render = () => {
+    rows.textContent = '';
+    list.forEach((x, i) => {
+      const name = h('input', { class: 'mp-name mono', value: x.name || '', spellcheck: 'false', autocomplete: 'off', placeholder: hasMain ? 'Name, z. B. Enable' : 'Name, z. B. Passwort', oninput: (e) => { x.name = e.target.value; } });
+      const pw = h('input', { class: 'mp-pw', type: 'password', value: x.password || '', autocomplete: 'new-password', placeholder: x.locked ? 'gesperrt – neu eingeben' : 'Passwort', oninput: (e) => { x.password = e.target.value; } });
+      rows.append(h('div', { class: 'macro-pw-row' },
+        h('span', { class: 'mini' }, '{{'), name, h('span', { class: 'mini' }, '}}'), pw,
+        h('button', { class: 'p-btn', type: 'button', title: 'Entfernen', onclick: () => { list.splice(i, 1); render(); } }, '×')));
+    });
+  };
+  render();
+  const add = h('button', { class: 'btn small', type: 'button', 'data-macro-pw-add': '', onclick: () => {
+    list.push({ name: '', password: '' }); render();
+    setTimeout(() => { const n = rows.querySelectorAll('.mp-name'); n.length && n[n.length - 1].focus(); }, 0);
+  } }, '+ Passwort hinzufügen');
+  const block = h('div', { class: 'macro-pw-block', 'data-macro-pw': '' }, h('hr'),
+    field('Passwörter für Makros', h('div', null, rows, add),
+      hasMain
+        ? 'Das gespeicherte Passwort oben steht in Makros dieser Session als {{Passwort}} zur Verfügung, weitere Passwörter hier unter eigenem Namen, z. B. {{Enable}}. Sie werden beim Start nicht abgefragt. Verschlüsselt nur auf diesem Rechner gespeichert.'
+        : 'In Makros dieser Session als {{Name}} verwendbar, z. B. {{Passwort}} für den Login an der Konsole. Sie werden beim Start nicht abgefragt. Verschlüsselt nur auf diesem Rechner gespeichert.'));
+  block._macroPw = list;
+  return block;
+}
+/** Prüft die weiteren Passwörter (Name gesetzt, eindeutig, ohne {}), gibt eine Fehlermeldung oder null zurück */
+function macroPwError(list, type) {
+  const seen = new Set();
+  for (const x of list || []) {
+    const n = String(x.name || '').trim();
+    if (!n) return tx('Bitte für jedes weitere Passwort einen Namen angeben');
+    if (/[{}]/.test(n) || n.length > 64) return tx('Ungültiger Name für ein Passwort: {}').replace('{}', n);
+    if (seen.has(n)) return tx('Der Name {} ist doppelt vergeben').replace('{}', '{{' + n + '}}');
+    if (['ssh', 'telnet'].includes(type) && MAIN_PW_NAMES.includes(n.toLowerCase())) return tx('{{Passwort}} ist das gespeicherte Passwort der Session – bitte einen anderen Namen wählen');
+    if (!x.password && !x.locked) return tx('Bitte das Passwort für {} eingeben').replace('{}', '{{' + n + '}}');
+    seen.add(n);
+  }
+  return null;
+}
+
 const SERIAL_PROFILES = [
   { label: '115200 / 8 / N / 1', baudRate: 115200, dataBits: 8, parity: 'none', stopBits: 1 },
   { label: '9600 / 8 / N / 1', baudRate: 9600, dataBits: 8, parity: 'none', stopBits: 1 }
@@ -406,8 +456,13 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
       specific.append(field('Befehl', inp('command', cfg.command, { placeholder: 'z.B. mosh user@host  oder  docker exec -it web sh', autofocus: true })));
     }
     if (['ssh', 'telnet', 'serial'].includes(type)) specific.append(bannerBlock(cfg));
+    if (MACRO_PW_TYPES.includes(type)) specific.append(macroPwBlock(cfg));
   }
-  typeSel.addEventListener('change', () => { Object.assign(cfg, readForm(specific)); cfg.type = typeSel.value; delete cfg.port; renderSpecific(cfg.type); });
+  typeSel.addEventListener('change', () => {
+    Object.assign(cfg, readForm(specific));
+    const mpb = $('[data-macro-pw]', specific); if (mpb) cfg._macroPw = mpb._macroPw; // weitere Passwörter beim Typwechsel behalten
+    cfg.type = typeSel.value; delete cfg.port; renderSpecific(cfg.type);
+  });
   await renderSpecific(cfg.type);
   // Telnet: Passwort eingetippt -> Auto-Login automatisch anhaken
   body.addEventListener('input', (e) => {
@@ -442,12 +497,18 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
     // Felder anderer Typen nicht mitschleppen
     if (!out.name) delete out.name;
     if (!out.macroId || out.type === 'rdp') delete out.macroId;
+    // weitere Passwörter für Makros (werden in submit getrennt gespeichert, nie in der Session selbst)
+    const mpb = $('[data-macro-pw]', body);
+    delete out._macroPw;
+    if (mpb && MACRO_PW_TYPES.includes(out.type)) out._macroPw = mpb._macroPw.map(x => ({ name: String(x.name || '').trim(), password: x.password || '', ...(x.locked && !x.password ? { locked: true } : {}) })).filter(x => x.name || x.password || x.locked);
     return out;
   };
   const validate = (c) => {
     if (['ssh', 'telnet', 'rdp', 'share'].includes(c.type) && !c.host) { toast('Bitte einen Host angeben'); return false; }
     if (c.type === 'serial' && !c.path) { toast('Bitte eine serielle Schnittstelle wählen'); return false; }
     if (c.type === 'command' && !c.command) { toast('Bitte einen Befehl angeben'); return false; }
+    const mpe = c._macroPw ? macroPwError(c._macroPw, c.type) : null;
+    if (mpe) { toast(mpe, 4000); return false; }
     return true;
   };
   // Speichern: Banner-Vorgabe bzw. manuelle Abfrage als Makro anlegen (gleiches vorhandenes wird wiederverwendet);
@@ -455,12 +516,19 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
   const submit = async (save, connect) => {
     const c = collect(save);
     if (!validate(c)) return false;
+    const mp = c._macroPw; delete c._macroPw;
+    if (save && !c.id) c.id = uid('sess'); // ID schon jetzt, damit die weiteren Passwörter zugeordnet werden können
     if (save && c.banner) {
       const p = c.banner.preset && BANNER_PRESETS.find(x => x.key === c.banner.preset);
       c.bannerMacroId = await ensureBannerMacro(c.banner, bannerName(p ? p.name : sessionTitle(c)));
       delete c.banner;
     }
     onSubmit({ cfg: c, save, connect });
+    if (save) {
+      const next = MACRO_PW_TYPES.includes(c.type) ? (mp || []) : [];
+      const prev = (S.sessionPw && S.sessionPw[c.id]) || [];
+      if (JSON.stringify(next) !== JSON.stringify(prev)) await saveSessionPw(c.id, next);
+    }
   };
   const buttons = [{ label: 'Abbrechen', click: () => {} }];
   if (mode === 'edit') {

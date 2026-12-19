@@ -158,6 +158,45 @@ function saveFolderPasswords(map) {
   return { ok: true, count: Object.keys(out).length };
 }
 
+// ---------- Weitere Passwörter einer Session (für Makros, {{Name}}) ----------
+// Je Session-ID eine Liste { name, password }. Nur lokal und verschlüsselt (Schlüsselbund bzw. DPAPI) wie die
+// Ordner-Passwörter – wird nicht über den Netzordner verteilt.
+const SESSION_PW_FILE = 'session-passwords.json';
+const validPwName = (n) => typeof n === 'string' && n.trim() && !/[{}]/.test(n) && n.length <= 64;
+function getSessionPasswords() {
+  const out = {};
+  for (const [id, list] of Object.entries(readJson(SESSION_PW_FILE, {}))) {
+    if (!Array.isArray(list)) continue;
+    const items = [];
+    for (const x of list) {
+      if (!x || !validPwName(x.name)) continue;
+      try { items.push({ name: x.name, password: decLocal(x.value) }); } catch (_) { items.push({ name: x.name, password: '', locked: true }); }
+    }
+    if (items.length) out[id] = items;
+  }
+  return out;
+}
+function saveSessionPasswords(map) {
+  const raw = readJson(SESSION_PW_FILE, {});
+  const out = {};
+  for (const [id, list] of Object.entries(map || {})) {
+    if (!id || !Array.isArray(list)) continue;
+    const old = Array.isArray(raw[id]) ? raw[id] : [];
+    const items = [];
+    const seen = new Set();
+    for (const x of list) {
+      if (!x || !validPwName(x.name) || seen.has(x.name.trim())) continue;
+      const name = x.name.trim();
+      // nicht entschlüsselbar (z. B. Schlüsselbund-Zugriff verweigert) und nicht neu eingegeben → unverändert behalten
+      if (x.locked && !x.password) { const o = old.find(y => y && y.name === name); if (o) { items.push(o); seen.add(name); } continue; }
+      if (typeof x.password === 'string' && x.password) { items.push({ name, value: encLocal(x.password) }); seen.add(name); }
+    }
+    if (items.length) out[id] = items;
+  }
+  writeJson(SESSION_PW_FILE, out);
+  return { ok: true, count: Object.keys(out).length };
+}
+
 function teamPass(ls = localSettings()) { try { return ls.sharedTeamPassEnc ? decLocal(ls.sharedTeamPassEnc) : ''; } catch (_) { return ''; } }
 
 // ---------- lokaler Modus ----------
@@ -422,5 +461,5 @@ async function sharedSyncNow() { if (active()) { shared.lastRead = 0; await shar
 module.exports = {
   getSessions, saveSessions, getSettings, saveSettings, deleteSessionFolder,
   initShared, versionInfo, appVersion, captureStartMeta, sharedStatus, sharedProbe, sharedEnable, sharedUpdate, sharedDisable, sharedSyncNow,
-  ALWAYS_SHARED, LOCAL_ONLY, encLocal, decLocal, getFolderPasswords, saveFolderPasswords
+  ALWAYS_SHARED, LOCAL_ONLY, encLocal, decLocal, getFolderPasswords, saveFolderPasswords, getSessionPasswords, saveSessionPasswords
 };

@@ -567,3 +567,8 @@ body.dragging-tab .pane .drop-overlay.show.move::after, body.dragging-pane .pane
 .banner-block .banner-row .btn { flex: none; white-space: nowrap; }
 .banner-block .banner-info { margin: 2px 0 8px; }
 .macro-banner-opt { margin: 4px 0 8px; }
+/* Passwörter für Makros im Session-Editor */
+.macro-pw-block .macro-pw-rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.macro-pw-block .macro-pw-row { display: flex; align-items: center; gap: 4px; }
+.macro-pw-block .macro-pw-row .mp-name { width: 170px; flex: none; }
+.macro-pw-block .macro-pw-row .mp-pw { flex: 1; min-width: 0; margin-left: 6px; }

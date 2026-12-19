@@ -101,16 +101,39 @@ const escRe = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function substVars(str, vars, regex) {
   return String(str || '').replace(VAR_RE, (_m, n) => { const v = vars[n] ?? ''; return regex ? escRe(v) : v; });
 }
-function askVars(macro, targetsLabel) {
-  const names = macroVars(macro);
+/**
+ * Passwörter der Session als Makro-Variablen (ohne Abfrage beim Start):
+ * {{Passwort}} / {{Password}} = gespeichertes Passwort der Session (SSH, Telnet; sonst Standard-Passwort des Ordners),
+ * weitere Passwörter der Session (Session-Editor → „Passwörter für Makros“) unter ihrem Namen.
+ * Je Pane immer nur die Passwörter der eigenen Session.
+ */
+function sessionMacroVars(cfg) {
+  const out = {};
+  if (!cfg || cfg.type === 'rdp' || cfg.type === 'share') return out;
+  const saved = cfg.id && Array.isArray(S.sessions) ? S.sessions.find(s => s.id === cfg.id) : null;
+  let pw = '';
+  if (['ssh', 'telnet'].includes(cfg.type)) {
+    pw = (saved && saved.password) || cfg.password || '';
+    if (!pw && typeof folderPwFor === 'function') { const fp = folderPwFor(saved ? saved.folder : cfg.folder); if (fp) pw = fp.password; }
+  }
+  if (pw) { out.Passwort = pw; out.Password = pw; }
+  const extra = (cfg.id && S.sessionPw && S.sessionPw[cfg.id]) || [];
+  for (const x of extra) if (x && x.name && x.password) out[x.name] = x.password;
+  return out;
+}
+function askVars(macro, targetsLabel, only, note) {
+  const names = only || macroVars(macro);
   if (!names.length) return Promise.resolve({});
+  // verdeckt eingeben: Name klingt nach Passwort oder ist bei einer Session als Passwort hinterlegt
+  const pwNames = new Set(['Passwort', 'Password', ...Object.values(S.sessionPw || {}).flat().map(x => x && x.name)]);
   return new Promise((resolve) => {
     let result = null;
-    const inputs = names.map(n => inp('v_' + n, '', { type: isSecretVar(n) ? 'password' : 'text', autocomplete: 'off' }));
+    const inputs = names.map(n => inp('v_' + n, '', { type: isSecretVar(n) || pwNames.has(n) ? 'password' : 'text', autocomplete: 'off' }));
     openModal({
       title: `Makro „${macro.name}“ – Eingaben`, width: 420,
       body: h('div', null,
         targetsLabel ? h('p', { class: 'hint' }, targetsLabel) : null,
+        note ? h('p', { class: 'hint' }, note) : null,
         names.map((n, i) => field(n, inputs[i])),
         h('p', { class: 'hint' }, 'Die Werte werden nur für diesen Lauf verwendet und nicht gespeichert.')),
       buttons: [
@@ -159,7 +182,8 @@ function confirmMacro(macro, targetsLabel) {
 /* ---------- Ablauf ---------- */
 class MacroRun {
   constructor(pane, macro, vars) {
-    this.pane = pane; this.macro = clone(macro); this.vars = vars || {};
+    // Passwörter der eigenen Session haben Vorrang (bei Multi-Input bekommt jedes Pane nur seine eigenen)
+    this.pane = pane; this.macro = clone(macro); this.vars = { ...(vars || {}), ...sessionMacroVars(pane.cfg) };
     this.idx = -1; this.buf = ''; this.timer = null; this.done = false;
     this.loops = loopStructure(this.macro.steps).pair; this.frames = []; this.hops = 0;
   }
@@ -302,7 +326,8 @@ async function runMacroWithConnect(macro) {
   if (!macro.steps || !macro.steps.length) { toast('Das Makro hat keine Schritte'); return false; }
   const label = `Verbindet zu: ${connectLabel(macro)}`;
   if (!(await confirmMacro(macro, label))) return false;
-  const vars = await askVars(macro, label);
+  const sv = sessionMacroVars(s); // Passwörter der Session werden nicht abgefragt
+  const vars = await askVars(macro, label, macroVars(macro).filter(n => sv[n] === undefined));
   if (vars === null) return false;
   const cfg = clone(s);
   delete cfg.macroId; // eigenes Autostart-Makro der Session nicht zusätzlich starten
@@ -318,7 +343,11 @@ async function runMacro(macro, panes, { askLabel } = {}) {
   if (!macro.steps || !macro.steps.length) { toast('Das Makro hat keine Schritte'); return false; }
   const label = askLabel || (panes.length > 1 ? `Ziel: ${panes.length} Panes` : `Ziel: ${panes[0].title}`);
   if (!(await confirmMacro(macro, label))) return false;
-  const vars = await askVars(macro, label);
+  // nur abfragen, was nicht in allen Ziel-Panes aus der Session kommt; die Session-Werte setzt MacroRun je Pane
+  const own = panes.map(p => sessionMacroVars(p.cfg));
+  const ask = macroVars(macro).filter(n => own.some(v => v[n] === undefined));
+  const partly = ask.some(n => own.some(v => v[n] !== undefined));
+  const vars = await askVars(macro, label, ask, partly ? 'Gilt nur für Panes, deren Session diesen Wert nicht gespeichert hat – die anderen verwenden die Passwörter ihrer Session.' : '');
   if (vars === null) return false;
   for (const p of panes) new MacroRun(p, macro, vars).start(true);
   return true;
@@ -341,15 +370,16 @@ async function startGated(pane, m, label, seedText = '', after = null) {
   const run = new MacroRun(pane, m, {});
   run.buf = seedText || '';
   run.after = after;
-  const needVars = macroVars(m).length > 0;
+  const missing = macroVars(m).filter(n => run.vars[n] === undefined); // Passwörter der Session sind schon gesetzt
+  const needVars = missing.length > 0;
   run.pendingVars = needVars || !!m.confirm;
   run.start(false);
   if (!run.pendingVars) return;
   if (!(await confirmMacro(m, label))) { run.stop('nicht bestätigt'); return; }
   if (needVars) {
-    const vars = await askVars(m, label);
+    const vars = await askVars(m, label, missing);
     if (vars === null) { run.stop('abgebrochen'); return; }
-    run.vars = vars;
+    run.vars = { ...run.vars, ...vars };
   }
   run.pendingVars = false;
 }
@@ -712,7 +742,7 @@ function macroEditor(macro, { isNew, recorded, onSaved, bannerFor } = {}) {
   render();
   const add = (st) => { m.steps.push(st); render(); setTimeout(() => { const ins = $$('.macro-step input.grow', list); ins.length && ins[ins.length - 1].focus(); }, 0); };
   const body = h('div', { class: 'macro-form' },
-    recorded ? h('p', { class: 'hint' }, 'Aufgezeichnet: vor jeder Eingabe wird auf den zuletzt angezeigten Prompt gewartet. Passwort-Eingaben wurden nicht gespeichert, sondern durch {{Passwort}} ersetzt und beim Start abgefragt. Prüfe die Schritte und passe Muster bei Bedarf an.') : null,
+    recorded ? h('p', { class: 'hint' }, 'Aufgezeichnet: vor jeder Eingabe wird auf den zuletzt angezeigten Prompt gewartet. Passwort-Eingaben wurden nicht gespeichert, sondern durch {{Passwort}} ersetzt – das ist das gespeicherte Passwort der Session, sonst wird es beim Start abgefragt. Prüfe die Schritte und passe Muster bei Bedarf an.') : null,
     bannerFor ? h('p', { class: 'hint' }, tx('Banner-Makro für „{}“: läuft nach jedem Verbinden dieser Session, noch vor einem „Makro nach dem Verbinden“. Speichern hinterlegt es in der Session.').replace('{}', sessionTitle(bannerFor))) : null,
     !bannerFor && bannerUsers.length ? h('p', { class: 'hint' }, tx('Banner-Makro der Sessions: {}').replace('{}', bannerUsers.map(sessionTitle).join(', '))) : null,
     field('Name', nameIn),
@@ -732,7 +762,7 @@ function macroEditor(macro, { isNew, recorded, onSaved, bannerFor } = {}) {
         m.steps.push({ t: 'loop', var: n, mode: 'num', values: '1-3' }, { t: 'send', text: `echo {{${n}}}`, enter: true }, { t: 'end' });
         render(); setTimeout(() => { const ins = $$('.macro-step.loop input.grow', list); ins.length && ins[ins.length - 1].focus(); }, 0);
       } }, '+ Schleife')),
-    h('p', { class: 'hint' }, 'Escape-Zeichen beim Senden: \\r \\n \\t \\e (Esc) \\xHH (z.B. \\x03 = Ctrl+C). Variablen wie {{Benutzer}} oder {{Passwort}} werden beim Start abgefragt und nicht gespeichert.'),
+    h('p', { class: 'hint' }, 'Escape-Zeichen beim Senden: \\r \\n \\t \\e (Esc) \\xHH (z.B. \\x03 = Ctrl+C). {{Passwort}} ist das gespeicherte Passwort der Session, weitere Passwörter der Session stehen unter ihrem Namen bereit (Session-Editor → „Passwörter für Makros“). Andere Variablen wie {{Benutzer}} werden beim Start abgefragt und nicht gespeichert.'),
     h('p', { class: 'hint' }, 'Schleifen: alle Schritte zwischen „Schleife“ und „Schleifenende“ laufen einmal je Wert, verschachteln ist möglich. Zahlen: 1,2,3 7-10 · 10-1 · 0-100/10 · 01-12 (mit Nullen). Texte: mit Komma getrennt, \\, für ein Komma im Wert. Im Rumpf {{Name}} = aktueller Wert, {{Name#}} = Durchlauf 1, 2, 3 … – auch in „Warten auf“. Die Werte dürfen selbst eine Variable enthalten (z.B. {{Ports}}), die beim Start abgefragt wird.'));
   const save = async () => {
     m.name = nameIn.value.trim() || 'Makro';

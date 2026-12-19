@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('api', {
   csvSaveTemplate: (t) => ipcRenderer.invoke('csv:saveTemplate', t),
   getFolderPasswords: () => ipcRenderer.invoke('store:getFolderPasswords'),
   saveFolderPasswords: (m) => ipcRenderer.invoke('store:saveFolderPasswords', m),
+  getSessionPasswords: () => ipcRenderer.invoke('store:getSessionPasswords'),
+  saveSessionPasswords: (m) => ipcRenderer.invoke('store:saveSessionPasswords', m),
   getSettings: () => ipcRenderer.invoke('store:getSettings'),
   saveSettings: (s, patch) => ipcRenderer.invoke('store:saveSettings', s, patch),
   shared: {

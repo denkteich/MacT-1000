@@ -23,8 +23,8 @@ Die Oberfläche gibt es auf **Deutsch** und **Englisch** – Menüs, Dialoge, Hi
 ## Installation unter macOS
 
 1. Passende ZIP-Datei entpacken:
-   - `MacT-1000-1.9.18-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.18-x64-mac.zip` – Intel-Macs
+   - `MacT-1000-1.9.19-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.19-x64-mac.zip` – Intel-Macs
 2. `MacT-1000.app` nach `/Programme` ziehen.
 3. Die App ist ad-hoc signiert, aber nicht von Apple notarisiert. Beim ersten Start daher einmalig im Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64 Bit). Zwei Varianten:
 
 | | Installierbar (Setup) | Portable |
 |---|---|---|
-| Datei | `MacT-1000-1.9.18-setup.exe` | `MacT-1000-1.9.18-portable.exe` |
+| Datei | `MacT-1000-1.9.19-setup.exe` | `MacT-1000-1.9.19-portable.exe` |
 | Installation | Assistent (Deutsch/Englisch); Standardordner `%LOCALAPPDATA%\Programs\MacT-1000`, Ordner wählbar; Startmenü- und Desktop-Verknüpfung | keine – EXE an einen beliebigen Ort kopieren (z. B. `C:\Tools`, USB-Stick) und starten |
 | Administratorrechte | nicht nötig (Installation nur für das eigene Benutzerkonto) | nicht nötig |
 | `mact1000://`-Links | werden bei der Installation eingerichtet (frühere `wint1000://`-Links ebenfalls) | im Fenster „Aufruf von außen“ → „Links für diese EXE einrichten“ |
@@ -85,7 +85,7 @@ Funktionen und Oberfläche sind dieselben wie unter macOS. Unterschiede:
 | RDP | Startet „Windows App“ (Microsoft, App Store) über eine erzeugte .rdp-Datei oder FreeRDP (`brew install freerdp`, Passwortabfrage im Pane). Auflösung, Multi-Monitor, Zwischenablage, Laufwerke, RD-Gateway, Admin-Session. Unter Windows wahlweise extern (eigenes mstsc-Fenster) oder intern im Pane eingebettet: Einstellungen → „RDP-Verbindung (Marvin Mode)“. Intern läuft die Sitzung über das RDP-Steuerelement von Windows im Pane; ihre Auflösung folgt der Pane-Größe ohne neue Anmeldung (live, bei älteren Servern per Neuaufbau mit gespeicherten Anmeldedaten). Benutzer und Passwort fragt das Pane ab, falls sie nicht in der Session gespeichert sind. Das Passwort lässt sich auch für externe RDP-Sitzungen speichern: unter Windows wird es vor dem Start für mstsc hinterlegt (Windows-Anmeldeinformationsverwaltung, TERMSRV/Host), bei FreeRDP automatisch eingegeben |
 | Split-Panes | Jedes Pane beliebig vertikal (nebeneinander) und horizontal (untereinander) teilbar, Trenner per Maus ziehen (Doppelklick = 50/50), Pane maximieren, gleichmäßig verteilen, Pane in neuen Tab verschieben. Tabs und Panes per Drag & Drop neu anordnen (siehe unten) |
 | Multi-Input | Tastatureingaben gehen gleichzeitig an alle markierten Panes – über Tabs hinweg. Pro Pane über das ⇶-Symbol ein-/ausschließbar. Markierte Panes sind orange umrandet |
-| Makros | Abläufe „warte auf Ausgabe → sende Eingabe“, manuell erstellen oder aufzeichnen, Variablen mit Abfrage beim Start, Schleifen über Zahlen (1,2,3 7-10) oder Texte, Autostart nach dem Verbinden, Banner vor dem Login bestätigen (Palo Alto u. a.), Ausführung auf mehreren Panes; Auto-Antworten auf bestimmte Ausgaben (siehe unten) |
+| Makros | Abläufe „warte auf Ausgabe → sende Eingabe“, manuell erstellen oder aufzeichnen, Variablen mit Abfrage beim Start, Passwörter der Session als Variablen ({{Passwort}}, weitere je Session), Schleifen über Zahlen (1,2,3 7-10) oder Texte, Autostart nach dem Verbinden, Banner vor dem Login bestätigen (Palo Alto u. a.), Ausführung auf mehreren Panes; Auto-Antworten auf bestimmte Ausgaben (siehe unten) |
 | Multi-Paste | Text/Befehle an ausgewählte Panes senden: als Block (Bracketed Paste) oder zeilenweise mit Verzögerung, Platzhalter `{{name}}`, `{{host}}`, `{{user}}`, `{{n}}`, Verlauf der letzten 20 Einträge |
 | Pane-Freigabe | Ein Pane für andere Rechner mit MacT-1000 freigeben (Pane-Menü → „Session freigeben…“): verschlüsselt per SSH, Passwort, nur lesen oder Schreiben nach Bestätigung, Gültigkeit, Zuschauerliste mit Trennen; Zuschauer verbinden sich per Quick Connect `share host` (siehe unten) |
 | Session-Verwaltung | Seitenleiste mit Ordnern und beliebig tiefen Unterordnern (Rechtsklick → „Neuer Ordner…“ / „Neuer Unterordner…“, Sessions und Ordner per Drag & Drop verschieben), Farben, Filter; Passwörter verschlüsselt über den macOS-Schlüsselbund, Standard-Passwort pro Ordner; CSV-Import mit Unterordnern; Export/Import der gesamten Konfiguration; optional gemeinsame Konfiguration auf einem Netzlaufwerk für alle Macs (siehe unten) |
@@ -509,6 +509,13 @@ Makros führen Eingaben abhängig von der Terminal-Ausgabe aus – z.B. Login au
 **Bestätigung vor dem Start:** Im Makro-Editor „Vor dem Start bestätigen“ anhaken, optional mit eigenem Hinweistext (z.B. „Achtung: lädt die Konfiguration neu“). Vor jedem Start erscheint dann ein Dialog mit Ziel-Pane(s) und einer Vorschau der Schritte; erst nach „Ausführen“ wird etwas gesendet. Gilt auch für den Autostart nach dem Verbinden und für Makros, die von einer Auto-Antwort gestartet werden – dort wird die Ausgabe schon mitgelesen, gesendet wird aber erst nach der Bestätigung. Bei mehreren Multi-Input-Panes wird einmal für alle gefragt.
 
 **Variablen:** `{{Name}}` im Sende-Text wird beim Start abgefragt (bei Namen mit „Pass“, „Kennwort“, „PIN“, „Token“ als verdecktes Feld). Die Werte werden nicht gespeichert.
+
+**Passwörter der Session (ab 1.9.19):** Läuft ein Makro in einem Pane mit gespeicherter Session, setzt MacT-1000 deren Passwörter ein, ohne beim Start zu fragen:
+- `{{Passwort}}` (englische Oberfläche: `{{Password}}`, beide gehen) ist das gespeicherte Passwort der SSH- oder Telnet-Session, sonst das Standard-Passwort ihres Ordners. Aufgezeichnete Makros, die `{{Passwort}}` enthalten, laufen dadurch ohne Abfrage.
+- **Weitere Passwörter** trägt man im Session-Editor unter **„Passwörter für Makros“** mit eigenem Namen ein, z. B. `Enable` → im Makro `{{Enable}}`. Das geht bei SSH, Telnet, seriellen Sessions, lokalen Shells und eigenen Befehlen. Ohne eigenes Session-Passwort (seriell, lokal) darf ein weiteres Passwort auch `Passwort` heißen, etwa für den Login an der Konsole.
+- Die weiteren Passwörter werden wie die Ordner-Passwörter **verschlüsselt nur auf diesem Rechner** gespeichert (`session-passwords.json`, Schlüsselbund bzw. DPAPI), nicht in der Netzwerk-Konfiguration. Beim Konfigurations-Export mit Passwörtern sind sie verschlüsselt enthalten. Duplizieren einer Session übernimmt sie.
+- Jedes Pane bekommt nur die Passwörter seiner eigenen Session. Läuft ein Makro per Multi-Input in mehreren Panes und fehlt ein Wert in einer davon, wird er einmal abgefragt (verdeckt) und nur dort verwendet.
+- Was keine Session liefert, wird wie bisher beim Start abgefragt. Soll ein Makro trotz gespeichertem Passwort fragen, im Makro einen anderen Namen verwenden, z. B. `{{Neues Passwort}}`.
 
 **Schleifen:** Im Makro-Editor „+ Schleife“ anlegen (oder einen Schritt auf „Schleife“ / „Schleifenende“ umstellen). Alle Schritte zwischen „Schleife“ und „Schleifenende“ laufen einmal je Wert; mit ↑/↓ werden Schritte in die Schleife hinein- oder herausgeschoben, der Editor rückt den Rumpf ein. Schleifen lassen sich verschachteln.
 
