@@ -1761,5 +1761,10 @@ var I18N_EN = {"Neues Pane":"New pane",
 "auch in {} weiteren Session(s) verwendet":"also used in {} other session(s)",
 "Vorgabe \u2013 beim Speichern wird daraus das Makro \u201e{}\u201c.":"Preset \u2013 saving turns it into the macro \u201c{}\u201d.",
 "Bitte zuerst die Abfrage eintragen":"Please enter the prompt first",
-"Ein Makro beantwortet die Abfrage nach jedem Verbinden. Es steht auch unter Makros. Manuelle Eintr\u00e4ge und Aufzeichnungen werden danach als weitere Vorgabe angeboten.":"A macro answers the prompt after every connection. It is also listed under Macros. Manual entries and recordings are then offered as further presets."};
+"Ein Makro beantwortet die Abfrage nach jedem Verbinden. Es steht auch unter Makros. Manuelle Eintr\u00e4ge und Aufzeichnungen werden danach als weitere Vorgabe angeboten.":"A macro answers the prompt after every connection. It is also listed under Macros. Manual entries and recordings are then offered as further presets.",
+"Zertifikatsfehler bei der Verbindung zu GitHub \u2013 das Zertifikat ist auf diesem Rechner nicht vertrauensw\u00fcrdig (Firewall mit TLS-Entschl\u00fcsselung, deren Zertifikat hier fehlt?)":"Certificate error when connecting to GitHub \u2013 the certificate is not trusted on this computer (firewall with TLS decryption whose certificate is missing here?)",
+"Proxy-Fehler bei der Verbindung zu GitHub":"Proxy error when connecting to GitHub",
+"Download unvollst\u00e4ndig ({} von {} Bytes)":"Download incomplete ({} of {} bytes)",
+"Zeit\u00fcberschreitung beim Download":"Download timed out",
+"Zeit\u00fcberschreitung":"Timeout"};
 if (typeof module !== 'undefined') module.exports = I18N_EN;

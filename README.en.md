@@ -23,8 +23,8 @@ The user interface is available in **English** and **German** – menus, dialogs
 ## Installation on macOS
 
 1. Unzip the matching ZIP file:
-   - `MacT-1000-1.9.17-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.17-x64-mac.zip` – Intel Macs
+   - `MacT-1000-1.9.18-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.18-x64-mac.zip` – Intel Macs
 2. Drag `MacT-1000.app` to `/Applications`.
 3. The app is ad-hoc signed but not notarized by Apple. Before the first start, run once in Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64-bit). Two variants:
 
 | | Installable (setup) | Portable |
 |---|---|---|
-| File | `MacT-1000-1.9.17-setup.exe` | `MacT-1000-1.9.17-portable.exe` |
+| File | `MacT-1000-1.9.18-setup.exe` | `MacT-1000-1.9.18-portable.exe` |
 | Installation | Wizard (English/German); default folder `%LOCALAPPDATA%\Programs\MacT-1000`, folder selectable; Start menu and desktop shortcut | none – copy the EXE anywhere (e.g. `C:\Tools`, USB stick) and start it |
 | Administrator rights | not required (installs for the current user only) | not required |
 | `mact1000://` links | registered during installation (former `wint1000://` links as well) | in the "External calls" window → "Set up links for this EXE" |
@@ -176,6 +176,7 @@ Shortly after starting and then every 6 hours MacT-1000 queries the latest relea
 - **Check for Updates…** checks immediately and shows the result in the "Version and configuration" window: latest release with link and date, comparison with the running version ("Up to date", "New version available" or "This version is newer than the latest release") and time of the check. If the check fails, the reason is shown; the last known state remains visible.
 - If the loaded **configuration is newer** than the running version and there is a matching release, the yellow configuration notice also contains a download link.
 - Query via the GitHub API; if its limit is reached (60 requests per hour and IP address), the version is determined via the redirect of the release page. Only a normal request with the identifier `MacT-1000/<version>` is sent, no further data.
+- **Network and certificates (from 1.9.18):** The update check and download use Chromium's network stack, like a browser. Certificates are verified against the system certificate store (macOS keychain and configuration profiles, Windows certificate store including group policy), and the system proxy settings apply (including PAC). Firewalls with TLS decryption (e.g. Palo Alto with SSL Forward Proxy) therefore work if their certificate authority is deployed on the computer – just as for the browser. If it is missing, MacT-1000 reports a certificate error; then exclude `github.com`, `api.github.com` and `*.githubusercontent.com` from decryption or turn off the update check in the settings. Up to 1.9.17 MacT-1000 used Node.js with its own certificate list, which did not know the firewall's certificate authority; the firewall logged this as a decryption error or certificate pinning. MacT-1000 does not open any other TLS connections to the internet itself (RDP is handled by the Windows or macOS RDP client).
 - Turn off: Settings → "Check GitHub for a new MacT-1000 version at startup and every 6 hours" (applies to this computer only). "Check for Updates…" keeps working manually.
 
 ### Automatic update on macOS

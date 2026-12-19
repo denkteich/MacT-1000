@@ -4,42 +4,21 @@
  * 1. GitHub-API  /repos/<repo>/releases/latest  (Version, Link, Datum, Beschreibung)
  * 2. Ausweichweg, falls die API nicht antwortet oder das Limit (60 Anfragen/h je IP) erreicht ist:
  *    https://github.com/<repo>/releases/latest leitet auf …/releases/tag/vX.Y.Z weiter → Version aus der Adresse.
+ * Abrufe über net-get.js (in der App: Netzwerk-Stack von Chromium mit dem Zertifikatsspeicher und Proxy des Systems).
  */
-const https = require('https');
-const http = require('http');
 const { URL } = require('url');
 const { isNewer, cmpVer } = require('./version');
+const { getText, friendlyError } = require('./net-get');
 
 const REPO = 'denkteich/MacT-1000';
 const RELEASES_URL = `https://github.com/${REPO}/releases`;
 
-function get(url, { timeout = 10000, headers = {}, redirects = 0 } = {}) {
-  return new Promise((resolve, reject) => {
-    const u = new URL(url);
-    const req = (u.protocol === 'http:' ? http : https).get(u, { headers, timeout }, (res) => {
-      if (redirects > 0 && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        res.resume();
-        return resolve(get(new URL(res.headers.location, u).toString(), { timeout, headers, redirects: redirects - 1 }));
-      }
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (c) => { if (body.length < 2e6) body += c; });
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body, url }));
-    });
-    req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung')));
-    req.on('error', reject);
-  });
-}
+// Weiterleitungen werden nicht verfolgt (Ausweichweg liest die Zieladresse aus der Weiterleitung)
+const get = (url, { timeout = 10000, headers = {} } = {}) => getText(url, { timeout, headers });
 
 const tagToVersion = (t) => String(t || '').trim().replace(/^v/i, '');
 
-function friendly(e) {
-  const c = e && e.code;
-  if (c === 'ENOTFOUND' || c === 'EAI_AGAIN') return 'GitHub nicht erreichbar (keine Internetverbindung oder DNS-Problem)';
-  if (c === 'ECONNREFUSED' || c === 'ECONNRESET') return 'Verbindung zu GitHub fehlgeschlagen';
-  if (c === 'CERT_HAS_EXPIRED' || /certificate/i.test(String(e && e.message))) return 'Zertifikatsfehler bei der Verbindung zu GitHub (Proxy?)';
-  return (e && e.message) || String(e);
-}
+const friendly = friendlyError;
 
 /**
  * @returns {Promise<{ok, current, latest, tag, url, name, publishedAt, notes, newer, ahead, checkedAt, source, error}>}
@@ -73,7 +52,7 @@ async function checkLatest(current, opts = {}) {
   // Ausweichweg über die Weiterleitung der Release-Seite
   try {
     const r = await get(pageUrl, { timeout: opts.timeout || 10000, headers: { 'User-Agent': ua['User-Agent'] } });
-    const loc = r.headers.location || '';
+    const loc = r.location || r.headers.location || '';
     const m = /\/releases\/tag\/([^/?#]+)/.exec(loc);
     if (r.status >= 300 && r.status < 400 && m) {
       const tag = decodeURIComponent(m[1]);
