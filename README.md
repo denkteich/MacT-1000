@@ -23,8 +23,8 @@ Die Oberfläche gibt es auf **Deutsch** und **Englisch** – Menüs, Dialoge, Hi
 ## Installation unter macOS
 
 1. Passende ZIP-Datei entpacken:
-   - `MacT-1000-1.9.23-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.23-x64-mac.zip` – Intel-Macs
+   - `MacT-1000-1.9.24-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.24-x64-mac.zip` – Intel-Macs
 2. `MacT-1000.app` nach `/Programme` ziehen.
 3. Die App ist ad-hoc signiert, aber nicht von Apple notarisiert. Beim ersten Start daher einmalig im Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64 Bit). Zwei Varianten:
 
 | | Installierbar (Setup) | Portable |
 |---|---|---|
-| Datei | `MacT-1000-1.9.23-setup.exe` | `MacT-1000-1.9.23-portable.exe` |
+| Datei | `MacT-1000-1.9.24-setup.exe` | `MacT-1000-1.9.24-portable.exe` |
 | Installation | Assistent (Deutsch/Englisch); Standardordner `%LOCALAPPDATA%\Programs\MacT-1000`, Ordner wählbar; Startmenü- und Desktop-Verknüpfung | keine – EXE an einen beliebigen Ort kopieren (z. B. `C:\Tools`, USB-Stick) und starten |
 | Administratorrechte | nicht nötig (Installation nur für das eigene Benutzerkonto) | nicht nötig |
 | `mact1000://`-Links | werden bei der Installation eingerichtet (frühere `wint1000://`-Links ebenfalls) | im Fenster „Aufruf von außen“ → „Links für diese EXE einrichten“ |
@@ -103,6 +103,19 @@ Menü **Ansicht → Farbschemas…** oder in den Einstellungen (⚙) → **„Fa
 - **„Speichern und verwenden“** schaltet auf das ausgewählte Schema um, auch in offenen Panes. **„Speichern“** behält das bisherige Schema bei. Eigene Schemas stehen danach auch in den Einstellungen unter „Farbschema“.
 - **Löschen:** gilt erst nach dem Speichern. Wird das gelöschte Schema gerade verwendet, gilt danach „MacT-1000 Dunkel“.
 - **Weitergeben:** Eigene Schemas sind im Export der gesamten Konfiguration enthalten; „Zusammenführen“ beim Import behält die vorhandenen. In der Netzwerk-Konfiguration werden sie mit der Option „Auch allgemeine Einstellungen teilen“ geteilt. Rechner mit 1.9.22 oder älter zeigen stattdessen „MacT-1000 Dunkel“.
+
+## SSH-Schlüsselpaare erzeugen (ab 1.9.25)
+
+Menü **Ablage → SSH-Schlüsselpaar erzeugen…** (Windows: **Datei**) oder im Session-Editor neben „Schlüsseldatei“ über **„Erzeugen…“**. Dort wird der neue Schlüssel gleich in die Session eingetragen.
+
+![SSH-Schlüsselpaar erzeugen](MacT-1000-SSH-Schluesselpaar.png)
+
+- **Typ:** Ed25519 (empfohlen), RSA mit 4096, 3072 oder 2048 Bit für ältere Geräte, ECDSA mit 256, 384 oder 521 Bit.
+- **Speichern unter:** Vorgeschlagen wird der erste freie Name in `~/.ssh`. Der öffentliche Schlüssel liegt mit der Endung `.pub` daneben. Vorhandene Dateien werden nie überschrieben. Die Datei ist nur für den eigenen Benutzer lesbar (Windows: zusätzlich SYSTEM und Administratoren).
+- **Passphrase:** optional, mindestens 5 Zeichen. MacT-1000 speichert sie nicht. Unter macOS kann sie beim ersten Verbinden im Schlüsselbund abgelegt werden (Option in der Session).
+- **Auf den Server:** Nach dem Erzeugen zeigt MacT-1000 Fingerabdruck und öffentlichen Schlüssel. **„Öffentlichen Schlüssel kopieren“** legt die Zeile in die Zwischenablage. Sie gehört unter Linux und macOS in `~/.ssh/authorized_keys` auf dem Server.
+
+Die Schlüssel haben das OpenSSH-Format. Ein installiertes `ssh-keygen` ist nicht nötig.
 
 ## Konfiguration exportieren / importieren
 
@@ -570,7 +583,8 @@ Sessions werden dabei nicht neu aufgebaut – SSH-, Telnet- und serielle Verbind
 ## Passwörter
 
 - **Masterpasswort (ab 1.9.21):** Zum Speichern von Passwörtern ist ein Masterpasswort nötig (mind. 8 Zeichen). MacT-1000 fragt beim ersten Speichern danach und danach bei jedem Start.
-  - **Zeitlimit:** Ohne Eingabe geht es nach 30 Sekunden ohne gespeicherte Passwörter weiter, damit Aufrufe von außen laufen. Jede Eingabe startet die Zeit neu. Einstellbar unter Einstellungen → „Masterpasswort: Wartezeit beim Start“ (1 bis 3600 Sekunden). Verbindungen fragen dann selbst nach dem Passwort.
+  - **Zeitlimit:** Ohne Eingabe geht es nach 30 Sekunden ohne gespeicherte Passwörter weiter, damit Aufrufe von außen laufen. Jede Eingabe startet die Zeit neu. Einstellbar unter Einstellungen → „Masterpasswort: Wartezeit“ (1 bis 3600 Sekunden). Verbindungen fragen dann selbst nach dem Passwort.
+  - **Bei der ersten Nutzung (ab 1.9.24):** Wurde beim Start nichts eingegeben, fragt MacT-1000 noch einmal, sobald eine Verbindung, ein Makro oder ein Server ein gespeichertes Passwort verwenden könnte, wieder mit demselben Zeitlimit. Die Verbindung wartet so lange und läuft danach ohne Passwort weiter. Nach „Ohne Passwörter weiter“ fragt MacT-1000 bei Verbindungen und Makros bis zum nächsten Start oder Sperren nicht mehr. Läuft die Zeit ab, fragt die nächste Verbindung wieder; Aufrufe von außen warten dann nicht noch einmal. Direkt beim Start wiederhergestellte Panes und wartende Aufrufe lösen keine zweite Abfrage aus.
   - **Später:** Menü Ablage bzw. Datei → **„Masterpasswort…“** oder ein Klick auf „Passwörter gesperrt“ unten in der Seitenleiste. Dort lässt es sich auch ändern, sperren und zurücksetzen.
   - **Vorhandene Passwörter** aus älteren Versionen bleiben nutzbar und werden beim Festlegen übernommen. Ältere Versionen können sie danach nicht mehr lesen.
   - **Geschützt** sind Passwörter von Sessions, Ordnern, Makros und Servern sowie die auf diesem Rechner gespeicherte Team-Passphrase. Jeder Rechner hat sein eigenes Masterpasswort.
@@ -682,6 +696,7 @@ src/config-io.js  Export/Import der Konfiguration (inkl. Passwort-Verschlüsselu
 src/rdp.js        RDP-Start über Windows App oder FreeRDP (macOS) bzw. mstsc.exe (Windows)
 src/store.js      Sessions/Einstellungen (verschlüsselte Passwörter), lokal oder Netzlaufwerk
 src/vault.js      Masterpasswort: Verschlüsselung der gespeicherten Passwörter
+src/ssh-keygen.js SSH-Schlüsselpaare erzeugen (OpenSSH-Format); renderer/ssh-keygen.js Dialog dazu
 src/shared.js     Gemeinsame Konfiguration: Sperre, Überwachung, Offline-Abgleich
 src/merge3.js     3-Wege-Zusammenführung gleichzeitiger Änderungen
 src/tftp.js       TFTP-Server (RFC 1350, blksize/tsize/timeout)

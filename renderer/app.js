@@ -233,10 +233,18 @@ class Pane {
     this.clearAutoClose();
     const prevKey = this.cfg && this.cfg.type === 'ssh' ? sessionSubtitle(this.cfg) : null;
     this.cfg = clone(cfg);
+    const noAsk = this.cfg._masterAsked; delete this.cfg._masterAsked; // Aufruf von außen: schon gefragt
+    const turn = this._startTurn = {};
+    if (!noAsk && masterUseWanted() && masterCfgLocked(this.cfg)) {
+      this.state = 'connecting';
+      this.ensureTerm(); this.updateHeader();
+      await masterForUse(sessionTitle(this.cfg));
+      if (turn !== this._startTurn || !S.panes.has(this.id)) return; // inzwischen neu gestartet oder geschlossen
+    }
     // Passwort immer aktuell aus der gespeicherten Session holen (fehlt im Fenster-Layout; kann sich seit dem
     // letzten Verbinden geändert haben, z. B. beim Neu verbinden nach „Passwort speichern“ oder Bearbeiten)
     const saved = savedSessionFor(this.cfg);
-    if (saved && saved.password) this.cfg.password = saved.password;
+    if (saved && saved.password) { this.cfg.password = saved.password; delete this.cfg.passwordLocked; delete this.cfg.passwordEnc; }
     else if (this.cfg._folderPw) delete this.cfg.password; // Ordner-Passwort neu ermitteln
     // kein eigenes Passwort → Standard-Passwort des (nächsten) Ordners verwenden
     delete this.cfg._folderPw;
@@ -1903,7 +1911,7 @@ function changeFont(delta) {
 
 const PW_PROMPT_LINE = /(password|passwort|kennwort)[^\n:]*:\s*$/i;
 const USER_PROMPT_LINE = /(login|username|user name|benutzername)\s*:\s*$/i;
-function layoutCfg(c) { if (!c) return null; const o = clone(c); delete o.password; delete o._folderPw; delete o.passwordEnc; delete o.passwordLocked; delete o._pendingMacro; delete o._ext; delete o._share; return o; }
+function layoutCfg(c) { if (!c) return null; const o = clone(c); delete o.password; delete o._folderPw; delete o.passwordEnc; delete o.passwordLocked; delete o._pendingMacro; delete o._ext; delete o._share; delete o._masterAsked; return o; }
 function serializeLayout() {
   const ser = (n, t) => {
     if (n.type !== 'leaf') return { type: 'split', dir: n.dir, ratio: n.ratio, a: ser(n.a, t), b: ser(n.b, t) };
@@ -1961,6 +1969,7 @@ const COMMANDS = {
   broadcastSelectAll: () => selectBroadcast('all'),
   broadcastSelectNone: () => selectBroadcast('none', false),
   multiPaste: () => openMultiPaste(),
+  sshKeygen: () => sshKeygenDialog(),
   keychainKey: async () => { const f = await api.openFile({ defaultPath: '~/.ssh', title: 'SSH-Schlüssel wählen (privater Schlüssel)' }); if (f) storeKeyInKeychain(f); },
   keychainDefault: () => storeKeyInKeychain(''),
   find: () => activePane()?.openFind(),
@@ -2168,6 +2177,7 @@ async function init() {
 
   // Layout wiederherstellen oder Start-Tab
   let restored = false;
+  MASTER.quiet = true; // das Masterpasswort wurde gerade erst abgefragt
   const imported = localStorage.getItem('layoutImport');
   if (imported) localStorage.removeItem('layoutImport');
   if (S.settings.restoreSessions || imported) {
@@ -2186,12 +2196,13 @@ async function init() {
       }
     } catch (_) { /* ignorieren */ }
   }
+  MASTER.quiet = false;
   // Aufrufe von außen (Kommandozeile, mact1000://) – beim Start statt des leeren Start-Tabs
   const extPending = await initExternal();
   const extHasReq = extPending.some(b => b && b.requests && b.requests.length && !b.errors.length);
   if (!restored && !extHasReq) createTab({ type: 'local' });
   updateMultiUI();
-  for (const b of extPending) extQueue(b);
+  for (const b of extPending) { if (b) b.atStart = true; extQueue(b); }
   EXT.chain.then(() => { if (!S.tabs.length) createTab({ type: 'local' }); });
 }
 

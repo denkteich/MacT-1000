@@ -1,10 +1,16 @@
 'use strict';
-/* global S, h, $, toast, openModal, field, inp, confirmDialog, api, errText, reloadFromShared */
+/* global S, h, $, toast, openModal, field, inp, confirmDialog, api, errText, reloadFromShared, savedSessionFor, normFolder, folderAncestors, sessionTitle, sessionBannerMacro, macroVars */
 /**
- * Masterpasswort: Abfrage beim Start (mit Zeitlimit), Festlegen beim ersten Speichern eines Passworts,
- * Ändern, Sperren, Zurücksetzen.
+ * Masterpasswort: Abfrage beim Start und bei der ersten Nutzung eines gespeicherten Passworts (mit Zeitlimit),
+ * Festlegen beim ersten Speichern eines Passworts, Ändern, Sperren, Zurücksetzen.
  */
-const MASTER = { status: { configured: false, unlocked: false, locked: false, timeout: 30 } };
+const MASTER = {
+  status: { configured: false, unlocked: false, locked: false, timeout: 30, lockedFolders: [] },
+  use: null,           // laufende Abfrage bei der Nutzung (gleichzeitige Verbindungen teilen sie sich)
+  useDeclined: false,  // dort abgelehnt: bis zum nächsten Sperren oder Neustart nicht mehr fragen
+  useTimedOut: false,  // dort abgelaufen: Aufrufe von außen warten nicht noch einmal
+  quiet: false         // Wiederherstellen beim Start: gerade erst gefragt
+};
 const MASTER_MIN = 8;
 
 function renderMasterIndicator() {
@@ -13,6 +19,7 @@ function renderMasterIndicator() {
 }
 async function refreshMasterStatus() {
   try { MASTER.status = await api.master.status(); } catch (_) {}
+  if (MASTER.status.unlocked) MASTER.useDeclined = MASTER.useTimedOut = false;
   renderMasterIndicator();
   return MASTER.status;
 }
@@ -57,12 +64,13 @@ function masterModal({ title, nodes, okLabel, cancelLabel = 'Abbrechen', run, ti
   });
 }
 
-function masterUnlockDialog({ timeout = 0, reason = '' } = {}) {
+function masterUnlockDialog({ timeout = 0, reason = '', use = '' } = {}) {
   const pw = masterPwInput('masterPw');
   return masterModal({
     title: 'Masterpasswort eingeben', okLabel: 'Entsperren', cancelLabel: timeout ? 'Ohne Passwörter weiter' : 'Abbrechen', timeout,
     countText: (n) => `Ohne Eingabe geht es in ${n} s ohne gespeicherte Passwörter weiter.`,
     nodes: [
+      use ? h('p', { class: 'hint' }, use) : null,
       h('p', { class: 'hint' }, reason === 'save' ? 'Zum Speichern von Passwörtern wird das Masterpasswort benötigt.' : 'Das Masterpasswort gibt die gespeicherten Passwörter bis zum Beenden von MacT-1000 frei.'),
       field('Masterpasswort', pw)],
     extra: timeout ? [] : [{ label: 'Vergessen…', cls: 'danger', click: (close) => masterResetDialog(close) }],
@@ -125,18 +133,61 @@ async function masterDialog() {
   if (await (st.configured ? masterUnlockDialog() : masterSetupDialog()) === true) toast(st.configured ? 'Gespeicherte Passwörter entsperrt' : 'Masterpasswort festgelegt');
 }
 
+/** Braucht die Verbindung ein gesperrtes Passwort (eigenes, vom Ordner oder für ihre Makros)? */
+function masterCfgLocked(cfg) {
+  if (!cfg || cfg.type === 'share') return false;
+  const s = savedSessionFor(cfg) || cfg;
+  if (s.passwordLocked) return true;
+  if (['ssh', 'telnet'].includes(s.type) && !s.password && !cfg.password) {
+    const locked = MASTER.status.lockedFolders || [];
+    const own = folderAncestors(normFolder(s.folder)).reverse().find(f => locked.includes(f) || (S.folderPw && S.folderPw[f]));
+    if (own && locked.includes(own)) return true;
+  }
+  return !!(cfg._pendingMacro || cfg.macroId || sessionBannerMacro(cfg)) && masterExtraLocked(cfg);
+}
+const masterExtraLocked = (cfg, names) => ((cfg && cfg.id && S.sessionPw && S.sessionPw[cfg.id]) || []).some(x => x && x.locked && (!names || names.includes(x.name)));
+/** Verwendet das Makro in einer dieser Verbindungen ein gesperrtes Passwort? */
+function masterMacroLocked(macro, cfgs) {
+  const names = macroVars(macro);
+  return cfgs.some(c => masterExtraLocked(c, names) || (['Passwort', 'Password'].some(n => names.includes(n)) && masterCfgLocked({ ...c, macroId: null, bannerMacroId: null })));
+}
+/** Würde jetzt gefragt? Synchron, damit Verbindungen ohne gesperrtes Passwort unverändert sofort starten */
+function masterUseWanted({ external = false } = {}) {
+  if (!MASTER.status.locked || MASTER.quiet) return false;
+  if (MASTER.use) return true;
+  return !MASTER.useDeclined && !(external && MASTER.useTimedOut) && !$('.master-form');
+}
+/**
+ * Erste Nutzung eines gespeicherten Passworts, nachdem beim Start keins eingegeben wurde: Masterpasswort mit
+ * Zeitlimit abfragen. Danach sind die Passwörter geladen, oder es geht ohne sie weiter.
+ */
+function masterForUse(label) {
+  if (!MASTER.use) {
+    MASTER.use = (async () => {
+      const st = await refreshMasterStatus();
+      if (!st.locked) return;
+      const r = await masterUnlockDialog({ timeout: st.timeout, use: `Für „${label}“ ist ein Passwort gespeichert.` });
+      if (r === true) await reloadFromShared({ silent: true });
+      else if (r === 'timeout') MASTER.useTimedOut = true;
+      else MASTER.useDeclined = true;
+    })().catch(() => {}).finally(() => { MASTER.use = null; });
+  }
+  return MASTER.use;
+}
+
 /** Beim Programmstart, bevor Sessions geladen und Aufrufe von außen ausgeführt werden */
 async function masterStartup() {
   api.master.onAsk(async ({ reqId, reason }) => {
     try {
+      if (MASTER.use) await MASTER.use;
       const st = await refreshMasterStatus();
-      if (!st.unlocked) await (st.configured ? masterUnlockDialog({ reason }) : masterSetupDialog({ reason }));
+      if (!st.unlocked) await (st.configured ? masterUnlockDialog({ reason, timeout: reason === 'server' ? st.timeout : 0 }) : masterSetupDialog({ reason }));
     } finally { api.master.answer(reqId); }
   });
   const st = await refreshMasterStatus();
   if (st.unlocked || (!st.configured && !st.stored)) return;
   const r = await (st.configured ? masterUnlockDialog({ timeout: st.timeout }) : masterSetupDialog({ timeout: st.timeout, reason: 'start' }));
-  if (r !== true && st.configured) toast('Gespeicherte Passwörter sind gesperrt. Entsperren über das Menü „Masterpasswort…“.', 6000);
+  if (r !== true && st.configured) toast('Gespeicherte Passwörter sind gesperrt. MacT-1000 fragt bei der ersten Nutzung noch einmal nach dem Masterpasswort.', 6000);
 }
 function initMaster() {
   const el = $('#master-ind');

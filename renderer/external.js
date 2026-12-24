@@ -439,6 +439,11 @@ async function extHandle(batch) {
     const ok = await confirmDialog('Schreibrecht auf die lokale Shell', 'Ein Aufruf von außen möchte eine lokale Shell dieses Rechners mit Schreibrecht freigeben. Zuschauer können damit Befehle mit deinen Rechten ausführen. Trotzdem freigeben?', 'Freigeben');
     if (!ok) return done('abgebrochen');
   }
+  // gesperrte Passwörter: vor dem Öffnen einmal fragen (nicht direkt nach der Abfrage beim Start)
+  const cfgs = resolved.flatMap(x => x.cfgs);
+  const locked = cfgs.find(c => masterCfgLocked(c)) || resolved.filter(x => x.macro && masterMacroLocked(x.macro, x.cfgs)).flatMap(x => x.cfgs)[0];
+  if (locked && !batch.atStart && masterUseWanted({ external: true })) await masterForUse(sessionTitle(locked));
+  for (const c of cfgs) c._masterAsked = true;
   await extOpen(batch, resolved);
   done('ok');
 }

@@ -613,3 +613,8 @@ body.dragging-tab .pane .drop-overlay.show.move::after, body.dragging-pane .pane
 .theme-color input.bad { border-color: var(--danger); }
 .theme-editor input:disabled:not([type=color]), .theme-editor select:disabled { opacity: .65; }
 .theme-editor .btn:disabled { opacity: .45; cursor: default; background: transparent; color: var(--danger); }
+
+/* SSH-Schlüsselpaare erzeugen */
+.keygen .keygen-err { min-height: 1.5em; color: var(--danger); }
+.keygen-result code { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; user-select: text; }
+.keygen-pub { word-break: break-all; }

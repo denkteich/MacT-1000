@@ -326,6 +326,7 @@ async function runMacroWithConnect(macro) {
   if (!macro.steps || !macro.steps.length) { toast('Das Makro hat keine Schritte'); return false; }
   const label = `Verbindet zu: ${connectLabel(macro)}`;
   if (!(await confirmMacro(macro, label))) return false;
+  if (masterUseWanted() && masterCfgLocked({ ...s, macroId: null, _pendingMacro: true })) await masterForUse(sessionTitle(s));
   const sv = sessionMacroVars(s); // Passwörter der Session werden nicht abgefragt
   const vars = await askVars(macro, label, macroVars(macro).filter(n => sv[n] === undefined));
   if (vars === null) return false;
@@ -343,6 +344,7 @@ async function runMacro(macro, panes, { askLabel } = {}) {
   if (!macro.steps || !macro.steps.length) { toast('Das Makro hat keine Schritte'); return false; }
   const label = askLabel || (panes.length > 1 ? `Ziel: ${panes.length} Panes` : `Ziel: ${panes[0].title}`);
   if (!(await confirmMacro(macro, label))) return false;
+  if (masterUseWanted() && masterMacroLocked(macro, panes.map(p => p.cfg))) await masterForUse(macro.name);
   // nur abfragen, was nicht in allen Ziel-Panes aus der Session kommt; die Session-Werte setzt MacroRun je Pane
   const own = panes.map(p => sessionMacroVars(p.cfg));
   const ask = macroVars(macro).filter(n => own.some(v => v[n] === undefined));

@@ -23,8 +23,8 @@ The user interface is available in **English** and **German** – menus, dialogs
 ## Installation on macOS
 
 1. Unzip the matching ZIP file:
-   - `MacT-1000-1.9.23-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.23-x64-mac.zip` – Intel Macs
+   - `MacT-1000-1.9.24-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.24-x64-mac.zip` – Intel Macs
 2. Drag `MacT-1000.app` to `/Applications`.
 3. The app is ad-hoc signed but not notarized by Apple. Before the first start, run once in Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64-bit). Two variants:
 
 | | Installable (setup) | Portable |
 |---|---|---|
-| File | `MacT-1000-1.9.23-setup.exe` | `MacT-1000-1.9.23-portable.exe` |
+| File | `MacT-1000-1.9.24-setup.exe` | `MacT-1000-1.9.24-portable.exe` |
 | Installation | Wizard (English/German); default folder `%LOCALAPPDATA%\Programs\MacT-1000`, folder selectable; Start menu and desktop shortcut | none – copy the EXE anywhere (e.g. `C:\Tools`, USB stick) and start it |
 | Administrator rights | not required (installs for the current user only) | not required |
 | `mact1000://` links | registered during installation (former `wint1000://` links as well) | in the "External calls" window → "Set up links for this EXE" |
@@ -103,6 +103,19 @@ Menu **View → Color schemes…** or in the settings (⚙) → **"Edit color sc
 - **"Save and use"** switches to the selected scheme, also in open panes. **"Save"** keeps the current scheme. Your own schemes then also appear in the settings under "Color scheme".
 - **Delete:** takes effect only after saving. If the deleted scheme is in use, "MacT-1000 Dark" is used instead.
 - **Passing on:** your own schemes are part of the export of the entire configuration; "Merge" on import keeps the existing ones. In the network configuration they are shared with the option "Also share general settings". Computers with 1.9.22 or older show "MacT-1000 Dark" instead.
+
+## Generating SSH key pairs (from 1.9.25)
+
+Menu **File → Generate SSH key pair…** or **"Generate…"** next to "Key file" in the session editor, which also enters the new key in the session.
+
+![Generate an SSH key pair](MacT-1000-SSH-Schluesselpaar.png)
+
+- **Type:** Ed25519 (recommended), RSA with 4096, 3072 or 2048 bits for older devices, ECDSA with 256, 384 or 521 bits.
+- **Save as:** the first free name in `~/.ssh` is suggested. The public key is saved next to it with the extension `.pub`. Existing files are never overwritten. Only your own user can read the file (on Windows also SYSTEM and administrators).
+- **Passphrase:** optional, at least 5 characters. MacT-1000 does not save it. On macOS it can be stored in the Keychain on the first connection (session option).
+- **On the server:** after generating, MacT-1000 shows the fingerprint and the public key. **"Copy public key"** puts the line on the clipboard. On Linux and macOS servers it belongs in `~/.ssh/authorized_keys`.
+
+The keys use the OpenSSH format. `ssh-keygen` does not have to be installed.
 
 ## Exporting / importing the configuration
 
@@ -570,7 +583,8 @@ Sessions are not re-established in the process – SSH, Telnet and serial connec
 ## Passwords
 
 - **Master password (from 1.9.21):** a master password (at least 8 characters) is required to save passwords. MacT-1000 asks for it when you first save one and then at every start.
-  - **Time limit:** without input, MacT-1000 continues after 30 seconds without saved passwords so that external calls keep running. Every keystroke restarts the time. Adjustable under Settings → "Master password: waiting time at start" (1 to 3600 seconds). Connections then ask for the password themselves.
+  - **Time limit:** without input, MacT-1000 continues after 30 seconds without saved passwords so that external calls keep running. Every keystroke restarts the time. Adjustable under Settings → "Master password: waiting time" (1 to 3600 seconds). Connections then ask for the password themselves.
+  - **On first use (from 1.9.24):** if nothing was entered at start, MacT-1000 asks again as soon as a connection, macro or server could use a saved password, with the same time limit. The connection waits for it and then continues without a password. After "Continue without passwords", MacT-1000 no longer asks for connections and macros until the next start or lock. If the time runs out, the next connection asks again; external calls then do not wait a second time. Panes restored at start and calls waiting at start do not trigger a second prompt.
   - **Later:** File menu → **"Master password…"** or a click on "Passwords locked" at the bottom of the sidebar. You can also change, lock and reset it there.
   - **Existing passwords** from older versions stay usable and are carried over when you set the master password. Older versions can no longer read them afterwards.
   - **Protected** are the passwords of sessions, folders, macros and servers as well as the team passphrase saved on this computer. Each computer has its own master password.
@@ -683,6 +697,7 @@ src/serial.js      Serial console (serialport, /dev/cu.* or COM ports)
 src/config-io.js   Export/import of the configuration (including password encryption)
 src/rdp.js         RDP start via Windows App or FreeRDP (macOS) or mstsc.exe (Windows)
 src/vault.js       Master password: encryption of the saved passwords
+src/ssh-keygen.js generates SSH key pairs (OpenSSH format); renderer/ssh-keygen.js is the dialog
 src/store.js       Sessions/settings (encrypted passwords), local or network drive
 src/shared.js      Shared configuration: lock, monitoring, offline sync
 src/merge3.js      3-way merge of simultaneous changes

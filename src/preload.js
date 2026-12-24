@@ -66,6 +66,11 @@ contextBridge.exposeInMainWorld('api', {
   rdpEmbedRect: (id, rect) => ipcRenderer.send('rdp:embedRect', id, rect),
   rdpEmbedFocus: (id) => ipcRenderer.send('rdp:embedFocus', id),
   openFile: (o) => ipcRenderer.invoke('dialog:openFile', o),
+  sshKey: {
+    suggest: (type) => ipcRenderer.invoke('sshKey:suggest', type),
+    pickFile: (current) => ipcRenderer.invoke('sshKey:pickFile', current),
+    create: (o) => ipcRenderer.invoke('sshKey:create', o)
+  },
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   writeClipboard: (t) => ipcRenderer.send('clipboard:write', t),
   openExternal: (u) => ipcRenderer.send('shell:openExternal', u),

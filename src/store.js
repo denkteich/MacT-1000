@@ -22,7 +22,7 @@ const DEFAULT_SETTINGS = {
   loadKeychainKeys: true,
   updateCheck: true,
   autoUpdate: true,
-  masterTimeout: 30, // Sekunden, die beim Start auf das Masterpasswort gewartet wird
+  masterTimeout: 30, // Sekunden, die beim Start und bei der ersten Nutzung auf das Masterpasswort gewartet wird
   language: 'auto'
 };
 
@@ -641,6 +641,7 @@ function hasStored() {
 function masterStatus() {
   const t = Number(localSettings().masterTimeout);
   return { configured: vault.configured, unlocked: vault.unlocked, locked: vault.locked, stored: hasStored(),
+    lockedFolders: vault.locked ? Object.keys(readJson(FOLDER_PW_FILE, {})) : [], // Ordner mit gesperrtem Standard-Passwort
     timeout: Number.isFinite(t) && t >= 1 ? Math.min(3600, Math.round(t)) : DEFAULT_SETTINGS.masterTimeout };
 }
 /** Netzwerk-Konfiguration mit dem neuen Zustand (gesperrt/entsperrt) neu starten; zuerst zählt der lokale Cache */
@@ -690,7 +691,7 @@ async function masterReset() {
 const setMasterPrompt = (fn) => { masterPrompt = fn; };
 /** Passwort eines Servers (TFTP/FTP/HTTP/SFTP) lesen bzw. für die Einstellungen verschlüsseln (undefined = nicht gespeichert) */
 async function openServerPassword(value) {
-  if (vault.locked) { const m = await needMaster('use'); if (m.asked) reloadWindow(); }
+  if (vault.locked) { const m = await needMaster('server'); if (m.asked) reloadWindow(); }
   try { return decLocal(value); } catch (_) { return ''; }
 }
 async function sealServerPassword(password, savedValue) {

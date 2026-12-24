@@ -338,6 +338,7 @@ function buildMenu() {
       { label: 'Pane schließen', accelerator: 'Cmd+W', click: () => send('closePane') },
       { label: 'Tab schließen', accelerator: 'Cmd+Shift+W', click: () => send('closeTab') },
       { type: 'separator' },
+      { label: 'SSH-Schlüsselpaar erzeugen…', click: () => send('sshKeygen') },
       { label: 'SSH-Schlüssel im Schlüsselbund hinterlegen…', click: () => send('keychainKey') },
       { label: 'Standard-SSH-Schlüssel im Schlüsselbund hinterlegen', click: () => send('keychainDefault') },
       { type: 'separator' },
@@ -900,6 +901,18 @@ ipcMain.handle('dialog:openFile', async (_e, opts) => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'showHiddenFiles'], ...(opts || {}) });
   return r.canceled ? null : r.filePaths[0];
 });
+// ---------- SSH-Schlüsselpaare erzeugen ----------
+const sshKeygen = require('./ssh-keygen');
+ipcMain.handle('sshKey:suggest', (_e, type) => sshKeygen.suggest(type));
+ipcMain.handle('sshKey:pickFile', async (_e, current) => {
+  const file = require('./ssh-args').expandHome(String(current || '').trim());
+  const r = await dialog.showSaveDialog(win, { title: 'Speicherort des privaten Schlüssels', properties: ['showHiddenFiles'],
+    defaultPath: path.isAbsolute(file) ? path.normalize(file) : path.join(app.getPath('home'), '.ssh', 'id_ed25519') });
+  return r.canceled ? null : r.filePath;
+});
+ipcMain.handle('sshKey:create', async (_e, o) => {
+  try { return { ok: true, ...(await sshKeygen.createKeyFiles(o)) }; } catch (e) { return { ok: false, error: e.message }; }
+});
 ipcMain.handle('clipboard:read', () => clipboard.readText());
 ipcMain.on('clipboard:write', (_e, t) => clipboard.writeText(String(t)));
 ipcMain.on('shell:openExternal', (_e, url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); });
@@ -1026,7 +1039,9 @@ ipcMain.handle('srv:start', async (_e, k, o = {}) => {
     extra: o.extra && typeof o.extra === 'object' ? { ...o.extra } : {}
   };
   await servers[k].start(opts);
-  const passwordEnc = password ? await store.sealServerPassword(password, o.user === saved.user ? saved.passwordEnc : '') : undefined;
+  const keepEnc = o.user === saved.user ? saved.passwordEnc : '';
+  // ohne Masterpasswort gestartet (SFTP nur mit Schlüssel): das gesperrte Passwort bleibt gespeichert
+  const passwordEnc = password ? await store.sealServerPassword(password, keepEnc) : (keepEnc && store.masterStatus().locked ? keepEnc : undefined);
   const cfg = { root: opts.root, port: Number(opts.port) || SRV_PORTS[k], host: opts.host || '0.0.0.0', allowWrite: opts.allowWrite, overwrite: opts.overwrite };
   if (['dhcp', 'syslog', 'ntp'].includes(k)) cfg.extra = (servers[k].opts && servers[k].opts.extra) || opts.extra;
   else if (k !== 'tftp') Object.assign(cfg, { allowDelete: opts.allowDelete, user: opts.user, passwordEnc });
