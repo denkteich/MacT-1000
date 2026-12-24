@@ -442,7 +442,8 @@ class Pane {
       if (saved) { target = clone(saved); apply(target); saveSession(target); }
       else { target = clone(this.cfg); delete target._pendingMacro; delete target._ext; delete target._share; apply(target); target = saveSession(target); this.cfg.id = target.id; }
       apply(this.cfg);
-      toast(saved ? `Passwort für „${sessionTitle(target)}“ verschlüsselt gespeichert` : `Session „${sessionTitle(target)}“ mit Passwort gespeichert`, 3000);
+      const title = sessionTitle(target);
+      saveSession.done.then((r) => { if (!r.passwordsSkipped) toast(saved ? `Passwort für „${title}“ verschlüsselt gespeichert` : `Session „${title}“ mit Passwort gespeichert`, 3000); }).catch(() => {});
       close(); this.focus();
     };
     const b = (label, fn, cls = '') => h('button', { class: 'btn small ' + cls, type: 'button', onclick: (e) => { e.stopPropagation(); fn(); } }, label);
@@ -1514,9 +1515,9 @@ async function saveSessionPw(id, list) {
   for (const [k, v] of Object.entries(S.sessionPw || {})) if (ids.has(k) && k !== id) map[k] = v;
   if (id && Array.isArray(list) && list.length) map[id] = list;
   S.sessionPw = map;
-  try { checkSaveResult(await api.saveSessionPasswords(map)); } catch (e) { toast(errMsg(e), 5000); }
+  try { checkSaveResult(await trackSave(api.saveSessionPasswords(map))); } catch (e) { toast(errMsg(e), 5000); }
 }
-async function saveFolderPw() { try { checkSaveResult(await api.saveFolderPasswords(S.folderPw || {})); } catch (e) { toast(errMsg(e), 5000); } }
+async function saveFolderPw() { try { const r = checkSaveResult(await trackSave(api.saveFolderPasswords(S.folderPw || {}))); return !r.passwordsSkipped; } catch (e) { toast(errMsg(e), 5000); return false; } }
 /** nächster Ordner (von innen nach außen) mit Standard-Passwort → { folder, password } */
 function folderPwFor(folder) {
   const n = normFolder(folder);
@@ -1543,8 +1544,9 @@ function folderPwDialog(name) {
   const save = async () => {
     const v = input.value;
     if (!v) { if (has) return; toast('Bitte ein Passwort eingeben'); return false; }
+    const old = (S.folderPw || {})[name];
     S.folderPw = { ...(S.folderPw || {}), [name]: v };
-    await saveFolderPw();
+    if (!(await saveFolderPw())) { if (old) S.folderPw[name] = old; else delete S.folderPw[name]; renderSidebar(); return; }
     renderSidebar();
     toast(`Standard-Passwort für „${folderLabel(name)}“ verschlüsselt gespeichert`, 3000);
   };
@@ -1568,7 +1570,7 @@ function folderPwDialog(name) {
   setTimeout(() => input.focus(), 30);
 }
 
-async function persistSessions() { const r = await api.saveSessions(S.sessions); renderSidebar(); checkSaveResult(r); migrateBanners(); }
+async function persistSessions() { const r = await trackSave(api.saveSessions(S.sessions)); renderSidebar(); checkSaveResult(r); migrateBanners(); return r; }
 
 function saveSession(cfg) {
   const c = clone(cfg);
@@ -1576,7 +1578,7 @@ function saveSession(cfg) {
   if (c.folder !== undefined) { c.folder = normFolder(c.folder); if (!c.folder) delete c.folder; }
   const i = S.sessions.findIndex(s => s.id === c.id);
   if (i >= 0) S.sessions[i] = c; else S.sessions.push(c);
-  persistSessions();
+  saveSession.done = persistSessions();
   toast('Session gespeichert');
   return c;
 }
@@ -1866,6 +1868,7 @@ function updateStatus() {
 
 function applySettings() {
   const st = S.settings;
+  syncCustomThemes(st.customThemes);
   for (const p of S.panes.values()) {
     if (!p.term) continue;
     Object.assign(p.term.options, {
@@ -1889,7 +1892,7 @@ function applySettings() {
 }
 async function saveSettings(patch) {
   S.settings = { ...S.settings, ...patch };
-  const r = await api.saveSettings(S.settings, patch);
+  const r = await trackSave(api.saveSettings(S.settings, patch));
   applySettings();
   checkSaveResult(r);
 }
@@ -1977,6 +1980,7 @@ const COMMANDS = {
   },
   selectAll: () => { const i = focusedInput(); if (i) i.select(); else activePane()?.term?.selectAll(); },
   settings: () => settingsDialog(S.settings, (f) => saveSettings(f)),
+  themes: () => themeEditor(),
   toggleSidebar: () => saveSettings({ sidebarVisible: S.settings.sidebarVisible === false }),
   toggleTopbar: () => saveSettings({ topbarVisible: S.settings.topbarVisible === false }),
   toggleFiles: () => { const p = activePane(); toggleFiles(p && p.cfg && p.cfg.type === 'ssh' && p !== FX.pane ? p : null); },
@@ -1986,6 +1990,7 @@ const COMMANDS = {
   sessionsChanged: async () => { S.sessions = await api.getSessions(); await loadFolderPw(); renderSidebar(); migrateBanners(); },
   exportConfig: () => exportConfig(),
   sharedConfig: () => sharedConfigDialog(),
+  masterPassword: () => masterDialog(),
   toggleServers: () => toggleServersPanel(),
   toggleTftp: () => toggleServersPanel(),
   configVersion: () => configVersionDialog(),
@@ -2007,7 +2012,7 @@ function exportConfig() {
   };
   exportConfigDialog({
     sessionsCount: S.sessions.length,
-    pwCount: S.sessions.filter(x => x.password).length,
+    pwCount: S.sessions.filter(x => x.password || x.passwordLocked).length,
     onExport: async ({ includePasswords, passphrase }) => {
       const r = await api.exportConfig({ includePasswords, passphrase, ui });
       if (r && !r.canceled) toast(`Konfiguration exportiert: ${r.sessions} Sessions` + (includePasswords ? `, ${r.passwords} Passwörter (verschlüsselt)` : '') + ` → ${r.path.split('/').pop()}`);
@@ -2030,6 +2035,7 @@ async function importConfig() {
     if (r.settings) { S.settings = await api.getSettings(); applySettings(); }
     renderSidebar();
     migrateBanners(); // Konfiguration aus 1.9.16 mit Banner-Abfragen
+    if (r.passwordsSkipped) { checkSaveResult(r); return; }
     toast(`Import abgeschlossen: ${r.added} neu, ${r.updated} aktualisiert` + (r.passwords ? `, ${r.passwords} Passwörter` : '') + (r.settings ? ', Einstellungen übernommen' : ''));
   });
 }
@@ -2078,11 +2084,13 @@ async function init() {
   startTextAdapter();
   if (api.onLang) api.onLang((l) => { applyLanguage(l); renderSidebar(); renderTabBar(); });
   S.settings = await api.getSettings();
+  syncCustomThemes(S.settings.customThemes);
   if (!THEMES[S.settings.theme]) S.settings.theme = 'standard'; // ältere Theme-IDs
   // 1.5.23: Kopieren beim Markieren einmalig einschalten (war in älteren Einstellungen evtl. aus)
   if (!S.settings.copySelV1523) { S.settings.copyOnSelect = true; S.settings.copySelV1523 = true; api.saveSettings(S.settings, { copyOnSelect: true, copySelV1523: true }); }
-  S.sessions = await api.getSessions(); await loadFolderPw();
   applySettings();
+  await masterStartup(); // vor den Sessions und vor Aufrufen von außen; läuft nach dem Zeitlimit ohne Passwörter weiter
+  S.sessions = await api.getSessions(); await loadFolderPw();
   renderSidebar();
   migrateBanners(); // Banner-Abfragen aus 1.9.16 (Auto-Antworten) → Banner-Makros
 
@@ -2102,6 +2110,7 @@ async function init() {
   api.onMenu(runCommand);
   initFiles();
   initShared();
+  initMaster();
   initServers();
   initVersionCheck();
 

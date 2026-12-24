@@ -152,7 +152,7 @@ function mergeSessions(existing, imported, { mode = 'merge', passwords = {} } = 
   for (const s of withPw) {
     if (idx.has(s.id)) {
       const old = list[idx.get(s.id)];
-      list[idx.get(s.id)] = { ...s, ...(s.password ? {} : old.password ? { password: old.password } : {}) };
+      list[idx.get(s.id)] = { ...s, ...(s.password ? {} : old.password ? { password: old.password } : old.passwordEnc || old.passwordLocked ? { passwordEnc: old.passwordEnc, passwordLocked: true } : {}) };
       updated++;
     } else { list.push(s); idx.set(s.id, list.length - 1); added++; }
   }

@@ -34,7 +34,7 @@ function winWords(s) {
   return s.replace(/\bFinder\b/g, 'Explorer').replace(/\/dev\/cu\.usbserial(?:-\d+)?/g, 'COM3')
     .replace(/\bWahltaste\b/g, 'Alt-Taste')
     .replace(/\b(diesem|jedem|einem|anderen|anderem|jeden|welchem) Mac\b/g, '$1 PC').replace(/\bMacs\b/g, 'PCs').replace(/<IP-des-Mac>/g, '<IP-des-PCs>')
-    .replace(/macOS-Firewall/g, 'Windows-Firewall').replace(/\(Schlüsselbund-verschlüsselt\)/g, '(verschlüsselt)').replace(/\bmacOS fragt\b/g, 'Windows fragt');
+    .replace(/macOS-Firewall/g, 'Windows-Firewall').replace(/\bmacOS fragt\b/g, 'Windows fragt');
 }
 /** Text übersetzen und – unter Windows – Mac-Tastenkürzel und -Begriffe umschreiben */
 function kb(s) {

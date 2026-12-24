@@ -23,8 +23,8 @@ Die Oberfläche gibt es auf **Deutsch** und **Englisch** – Menüs, Dialoge, Hi
 ## Installation unter macOS
 
 1. Passende ZIP-Datei entpacken:
-   - `MacT-1000-1.9.20-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.20-x64-mac.zip` – Intel-Macs
+   - `MacT-1000-1.9.23-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.23-x64-mac.zip` – Intel-Macs
 2. `MacT-1000.app` nach `/Programme` ziehen.
 3. Die App ist ad-hoc signiert, aber nicht von Apple notarisiert. Beim ersten Start daher einmalig im Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64 Bit). Zwei Varianten:
 
 | | Installierbar (Setup) | Portable |
 |---|---|---|
-| Datei | `MacT-1000-1.9.20-setup.exe` | `MacT-1000-1.9.20-portable.exe` |
+| Datei | `MacT-1000-1.9.23-setup.exe` | `MacT-1000-1.9.23-portable.exe` |
 | Installation | Assistent (Deutsch/Englisch); Standardordner `%LOCALAPPDATA%\Programs\MacT-1000`, Ordner wählbar; Startmenü- und Desktop-Verknüpfung | keine – EXE an einen beliebigen Ort kopieren (z. B. `C:\Tools`, USB-Stick) und starten |
 | Administratorrechte | nicht nötig (Installation nur für das eigene Benutzerkonto) | nicht nötig |
 | `mact1000://`-Links | werden bei der Installation eingerichtet (frühere `wint1000://`-Links ebenfalls) | im Fenster „Aufruf von außen“ → „Links für diese EXE einrichten“ |
@@ -64,7 +64,7 @@ Funktionen und Oberfläche sind dieselben wie unter macOS. Unterschiede:
 | Datei-Browser | per SCP über die Verbindung des Terminals | per SCP (eigene Verbindung, fragt Passwort/Passphrase selbst ab; ab 1.7.0, vorher SFTP) |
 | RDP | „Windows App“ oder FreeRDP | Remotedesktopverbindung (`mstsc.exe`) |
 | Seriell | `/dev/cu.*` | COM-Ports, z. B. `COM3 115200` im Quick Connect |
-| Passwörter | verschlüsselt, Schlüssel im macOS-Schlüsselbund | verschlüsselt mit der Windows-Benutzeranmeldung (DPAPI) |
+| Passwörter | verschlüsselt mit dem Masterpasswort (ab 1.9.21) | verschlüsselt mit dem Masterpasswort (ab 1.9.21) |
 | Menü | MacT-1000, Ablage, Bearbeiten, Makros, Ansicht, Fenster | Datei, Bearbeiten, Makros, Ansicht, Hilfe (Einstellungen unter Datei, Über/Updates unter Hilfe) |
 | Tastenkürzel | ⌘-Kombinationen | Strg+Umschalt bzw. Alt+Umschalt, damit Strg+Buchstabe für die Shell frei bleibt – siehe „Tastenkürzel“ |
 | Dateimanager | Finder | Explorer |
@@ -89,7 +89,20 @@ Funktionen und Oberfläche sind dieselben wie unter macOS. Unterschiede:
 | Multi-Paste | Text/Befehle an ausgewählte Panes senden: als Block (Bracketed Paste) oder zeilenweise mit Verzögerung, Platzhalter `{{name}}`, `{{host}}`, `{{user}}`, `{{n}}`, Verlauf der letzten 20 Einträge |
 | Pane-Freigabe | Ein Pane für andere Rechner mit MacT-1000 freigeben (Pane-Menü → „Session freigeben…“): verschlüsselt per SSH, Passwort, nur lesen oder Schreiben nach Bestätigung, Gültigkeit, Zuschauerliste mit Trennen; Zuschauer verbinden sich per Quick Connect `share host` (siehe unten) |
 | Session-Verwaltung | Seitenleiste mit Ordnern und beliebig tiefen Unterordnern (Rechtsklick → „Neuer Ordner…“ / „Neuer Unterordner…“, Sessions und Ordner per Drag & Drop verschieben), Farben, Filter; Passwörter verschlüsselt über den macOS-Schlüsselbund, Standard-Passwort pro Ordner; CSV-Import mit Unterordnern; Export/Import der gesamten Konfiguration; optional gemeinsame Konfiguration auf einem Netzlaufwerk für alle Macs (siehe unten) |
-| Komfort | Quick Connect (`user@host`, `telnet host 2001`, `/dev/cu.usbserial 115200`, `rdp admin@host`), Drag & Drop von Sessions auf Panes (Rand = geteilt öffnen), Ordner „Alle als Kacheln öffnen“, Suche im Puffer, Puffer als Log speichern, Rechtsklick kopieren/einfügen, 5 Farbschemata (u. a. „Hellmut Bier“, eine Kopie von „Hell“), Seitenleiste (⌘B) und obere Leiste (⇧⌘B) per Knopf aus- und einblendbar, Layout-Wiederherstellung |
+| Komfort | Quick Connect (`user@host`, `telnet host 2001`, `/dev/cu.usbserial 115200`, `rdp admin@host`), Drag & Drop von Sessions auf Panes (Rand = geteilt öffnen), Ordner „Alle als Kacheln öffnen“, Suche im Puffer, Puffer als Log speichern, Rechtsklick kopieren/einfügen, 5 Farbschemata (u. a. „Hellmut Bier“, eine Kopie von „Hell“) und ein Editor für eigene (ab 1.9.23, siehe „Eigene Farbschemas“), Seitenleiste (⌘B) und obere Leiste (⇧⌘B) per Knopf aus- und einblendbar, Layout-Wiederherstellung |
+
+## Eigene Farbschemas (ab 1.9.23)
+
+Menü **Ansicht → Farbschemas…** oder in den Einstellungen (⚙) → **„Farbschemas bearbeiten…“**.
+
+![Farbschema-Editor](MacT-1000-Farbschema-Editor.png)
+
+- **Anlegen:** links ein Schema als Vorlage wählen, dann **„Neues Schema“**. Es beginnt als Kopie. Die eingebauten Schemas bleiben unverändert.
+- **Farben:** Hintergrund, Text, Cursor, Zeichen unter dem Cursor, Markierung und die 16 Terminalfarben (je 8 normal und hell). Auf das Farbfeld klicken oder einen Hexwert eingeben (`#1d1f21` oder kurz `#abc`). Die Vorschau zeigt jede Änderung sofort.
+- **Oberfläche:** Fenster, Seitenleiste und Dialoge hell oder dunkel; „Automatisch“ richtet sich nach dem Hintergrund.
+- **„Speichern und verwenden“** schaltet auf das ausgewählte Schema um, auch in offenen Panes. **„Speichern“** behält das bisherige Schema bei. Eigene Schemas stehen danach auch in den Einstellungen unter „Farbschema“.
+- **Löschen:** gilt erst nach dem Speichern. Wird das gelöschte Schema gerade verwendet, gilt danach „MacT-1000 Dunkel“.
+- **Weitergeben:** Eigene Schemas sind im Export der gesamten Konfiguration enthalten; „Zusammenführen“ beim Import behält die vorhandenen. In der Netzwerk-Konfiguration werden sie mit der Option „Auch allgemeine Einstellungen teilen“ geteilt. Rechner mit 1.9.22 oder älter zeigen stattdessen „MacT-1000 Dunkel“.
 
 ## Konfiguration exportieren / importieren
 
@@ -152,9 +165,9 @@ Menü **Datei → Netzwerk-Konfiguration (gemeinsam nutzen)…** oder in den Ein
 - **Automatisch mitbekommen:** Jeder Mac prüft die Datei alle 2 Sekunden. Ändert ein anderer Rechner etwas, werden Adressbuch, Ordner und Makros sofort neu geladen; ein Hinweis zeigt, von welchem Rechner die Änderung kam. Offene Verbindungen bleiben unberührt, geänderte Verbindungsdaten gelten ab dem nächsten Verbinden.
 - **Gleichzeitige Änderungen gehen nicht verloren:** Es wird pro Session, pro Makro und pro Ordner zusammengeführt. Ändern zwei Rechner dieselbe Session, werden unterschiedliche Felder beide übernommen; nur bei demselben Feld gewinnt die zuletzt gespeicherte Änderung.
 - **Netzlaufwerk nicht erreichbar:** MacT-1000 arbeitet mit dem zuletzt bekannten Stand weiter, Änderungen werden lokal vorgemerkt (Anzeige „Netz: ausstehend“ unten in der Seitenleiste) und beim nächsten Kontakt automatisch abgeglichen.
-- **Passwörter:** Standardmäßig bleiben gespeicherte Passwörter auf jedem Mac lokal (Schlüsselbund-verschlüsselt). Mit einer **Team-Passphrase** (auf allen Macs gleich eintragen) werden sie zusätzlich AES-256-GCM-verschlüsselt in der gemeinsamen Datei abgelegt. Macs ohne Passphrase sehen die Passwörter nicht, überschreiben sie aber auch nicht.
+- **Passwörter:** Standardmäßig bleiben gespeicherte Passwörter auf jedem Mac lokal (mit dem Masterpasswort verschlüsselt). Mit einer **Team-Passphrase** (auf allen Macs gleich eintragen) werden sie zusätzlich AES-256-GCM-verschlüsselt in der gemeinsamen Datei abgelegt. Macs ohne Passphrase sehen die Passwörter nicht, überschreiben sie aber auch nicht.
   - **Ab 1.9.20 alle Passwörter:** neben den Passwörtern der Sessions auch die **Standard-Passwörter der Ordner** und die **Passwörter für Makros** (Session-Editor → „Passwörter für Makros“). Sie stehen damit auf allen Rechnern mit derselben Team-Passphrase zur Verfügung. Änderungen und Löschungen werden wie die übrige Konfiguration übernommen (Prüfung alle 2 s); gleichzeitige Änderungen verschiedener Passwörter werden zusammengeführt.
-  - Jeder Rechner behält eine lokale, mit seinem Schlüsselbund bzw. DPAPI verschlüsselte Kopie. Damit geht es auch, wenn das Netzlaufwerk gerade nicht erreichbar ist, und nach dem Trennen bleibt alles erhalten.
+  - Jeder Rechner behält eine lokale, mit seinem eigenen Masterpasswort verschlüsselte Kopie. Damit geht es auch, wenn das Netzlaufwerk gerade nicht erreichbar ist, und nach dem Trennen bleibt alles erhalten.
   - Lokale Passwörter, die in der Datei noch fehlen, werden beim Einschalten der Team-Passphrase hochgeladen – Ordner-Passwörter nur für Ordner, die es in der gemeinsamen Konfiguration gibt.
   - Bitte alle Rechner auf 1.9.20 oder neuer aktualisieren: Ältere Versionen kennen die neuen Einträge nicht und entfernen sie beim Speichern aus der Datei. 1.9.20 lädt sie dann aus der lokalen Kopie automatisch wieder hoch.
 - Beim Aktivieren mit vorhandener Datei: **Zusammenführen**, **Datei übernehmen** oder **Lokale Konfiguration hochladen**. Vor jeder Änderung wird die vorige Version mit Datum und Uhrzeit im Unterordner `MacT-1000-Backups/` gesichert, z. B. `MacT-1000-config_2026-11-08_14-30-05_rev42.json`.
@@ -418,7 +431,7 @@ Für alle Server gilt:
 - **Verzeichnis**, **Port** und **Adresse** (alle Netzwerke, eine bestimmte Schnittstelle oder nur dieser Mac) sind wählbar; die Einstellungen werden pro Mac gespeichert (nicht in der Netzwerk-Konfiguration).
 - Zugriff nur innerhalb des gewählten Verzeichnisses (inkl. Unterordnern). `..`, absolute Pfade und Symlinks nach außen werden abgewiesen.
 - **Rechte:** Standard ist nur Lesen. „Hochladen und Ordner anlegen“, „Vorhandene überschreiben“ und „Löschen und Umbenennen“ lassen sich einzeln freigeben. Hochgeladene Dateien erscheinen erst nach vollständiger Übertragung (vorher als versteckte Teildatei).
-- **Passwörter** werden lokal verschlüsselt gespeichert (macOS-Schlüsselbund); das Feld zeigt dann „gespeichert“. Leer lassen = gespeichertes Passwort weiter verwenden.
+- **Passwörter** werden mit dem Masterpasswort verschlüsselt gespeichert; das Feld zeigt dann „gespeichert“. Leer lassen = gespeichertes Passwort weiter verwenden.
 - Liste **Übertragungen** für alle Server gemeinsam (mit Kennzeichnung TFTP/FTP/HTTP/SFTP/SCP), inkl. fehlgeschlagener Anmeldungen. Die angezeigte Adresse und Beispielbefehle lassen sich per Klick kopieren.
 - Beim ersten Start fragt die macOS-Firewall ggf., ob eingehende Verbindungen erlaubt werden. Ist ein Port belegt (z. B. durch die macOS-Dienste `tftpd` oder „Entfernte Anmeldung“ auf Port 22), erscheint eine Meldung – dann einen anderen Port wählen.
 
@@ -444,7 +457,7 @@ In einem SSH-Pane auf **⇅** in der Pane-Leiste klicken (oder ⇧⌘F, oder Pan
 - **Eigentümer und Gruppe (chown/chgrp):** Rechtsklick auf eine einzelne Datei → **„Eigentümer und Gruppe ändern…“**. Auf dem SSH-Ziel gültigen Namen oder numerische UID/GID eingeben; bei reinem SFTP nur numerische IDs verwenden. Ein leeres Feld behält seinen bisherigen Wert. Der SSH-Benutzer braucht die nötigen Rechte auf dem Ziel; MacT-1000 verwendet kein `sudo`. Ordner und symbolische Links werden nicht geändert.
 - **Übertragungen** erscheinen unten mit Fortschritt, Geschwindigkeit und Restzeit; laufende lassen sich mit × abbrechen. Vor dem Überschreiben vorhandener Dateien wird gefragt.
 
-**Anmeldung:** Terminal und Datei-Browser teilen sich eine SSH-Verbindung (OpenSSH-`ControlMaster`, Sockets unter `~/.mact1000/cm/`). Ist die Terminal-Session angemeldet, gibt es keine zweite Passwort-/2FA-Abfrage. Ist keine Session offen, fragt MacT-1000 einmalig in einem eigenen Dialog nach Passwort bzw. Host-Schlüssel und hält diese Verbindung bis zu 10 Minuten ohne Nutzung offen; beim Beenden von MacT-1000 wird sie geschlossen. Schlüssel aus Schlüsselbund und ssh-agent werden wie gewohnt genutzt.
+**Anmeldung:** Terminal und Datei-Browser teilen sich eine SSH-Verbindung (OpenSSH-`ControlMaster`, Sockets unter `~/.mact1000/cm/`, bei langen Benutzernamen ab 1.9.22 unter `/tmp/mact1000-<Benutzer-ID>/`). Ist die Terminal-Session angemeldet, gibt es keine zweite Passwort-/2FA-Abfrage. Ist keine Session offen, fragt MacT-1000 einmalig in einem eigenen Dialog nach Passwort bzw. Host-Schlüssel und hält diese Verbindung bis zu 10 Minuten ohne Nutzung offen; beim Beenden von MacT-1000 wird sie geschlossen. Schlüssel aus Schlüsselbund und ssh-agent werden wie gewohnt genutzt.
 
 Eine in der SSH-Session angegebene Schlüsseldatei (auch `-i` oder `-o IdentityFile=…`) gilt auch für den Datei-Browser. Unterschiedliche Schlüsselprofile für dasselbe Ziel verwenden getrennte Verbindungen.
 
@@ -517,7 +530,7 @@ Makros führen Eingaben abhängig von der Terminal-Ausgabe aus – z.B. Login au
 **Passwörter der Session (ab 1.9.19):** Läuft ein Makro in einem Pane mit gespeicherter Session, setzt MacT-1000 deren Passwörter ein, ohne beim Start zu fragen:
 - `{{Passwort}}` (englische Oberfläche: `{{Password}}`, beide gehen) ist das gespeicherte Passwort der SSH- oder Telnet-Session, sonst das Standard-Passwort ihres Ordners. Aufgezeichnete Makros, die `{{Passwort}}` enthalten, laufen dadurch ohne Abfrage.
 - **Weitere Passwörter** trägt man im Session-Editor unter **„Passwörter für Makros“** mit eigenem Namen ein, z. B. `Enable` → im Makro `{{Enable}}`. Das geht bei SSH, Telnet, seriellen Sessions, lokalen Shells und eigenen Befehlen. Ohne eigenes Session-Passwort (seriell, lokal) darf ein weiteres Passwort auch `Passwort` heißen, etwa für den Login an der Konsole.
-- Die weiteren Passwörter werden wie die Ordner-Passwörter verschlüsselt gespeichert (`session-passwords.json`, Schlüsselbund bzw. DPAPI). Mit Team-Passphrase in der Netzwerk-Konfiguration (ab 1.9.20) stehen sie zusätzlich verschlüsselt im Netzordner und sind auf allen Rechnern verfügbar. Beim Konfigurations-Export mit Passwörtern sind sie verschlüsselt enthalten. Duplizieren einer Session übernimmt sie.
+- Die weiteren Passwörter werden wie die Ordner-Passwörter verschlüsselt gespeichert (`session-passwords.json`, mit dem Masterpasswort). Mit Team-Passphrase in der Netzwerk-Konfiguration (ab 1.9.20) stehen sie zusätzlich verschlüsselt im Netzordner und sind auf allen Rechnern verfügbar. Beim Konfigurations-Export mit Passwörtern sind sie verschlüsselt enthalten. Duplizieren einer Session übernimmt sie.
 - Jedes Pane bekommt nur die Passwörter seiner eigenen Session. Läuft ein Makro per Multi-Input in mehreren Panes und fehlt ein Wert in einer davon, wird er einmal abgefragt (verdeckt) und nur dort verwendet.
 - Was keine Session liefert, wird wie bisher beim Start abgefragt. Soll ein Makro trotz gespeichertem Passwort fragen, im Makro einen anderen Namen verwenden, z. B. `{{Neues Passwort}}`.
 
@@ -556,13 +569,20 @@ Sessions werden dabei nicht neu aufgebaut – SSH-, Telnet- und serielle Verbind
 
 ## Passwörter
 
-- **Hinterlegen:** Im Session-Dialog gibt es für SSH und Telnet ein Feld „Passwort“. Das Passwort wird verschlüsselt gespeichert (Electron safeStorage, Schlüssel im macOS-Schlüsselbund) und landet nicht im Klartext im gespeicherten Fenster-Layout.
+- **Masterpasswort (ab 1.9.21):** Zum Speichern von Passwörtern ist ein Masterpasswort nötig (mind. 8 Zeichen). MacT-1000 fragt beim ersten Speichern danach und danach bei jedem Start.
+  - **Zeitlimit:** Ohne Eingabe geht es nach 30 Sekunden ohne gespeicherte Passwörter weiter, damit Aufrufe von außen laufen. Jede Eingabe startet die Zeit neu. Einstellbar unter Einstellungen → „Masterpasswort: Wartezeit beim Start“ (1 bis 3600 Sekunden). Verbindungen fragen dann selbst nach dem Passwort.
+  - **Später:** Menü Ablage bzw. Datei → **„Masterpasswort…“** oder ein Klick auf „Passwörter gesperrt“ unten in der Seitenleiste. Dort lässt es sich auch ändern, sperren und zurücksetzen.
+  - **Vorhandene Passwörter** aus älteren Versionen bleiben nutzbar und werden beim Festlegen übernommen. Ältere Versionen können sie danach nicht mehr lesen.
+  - **Geschützt** sind Passwörter von Sessions, Ordnern, Makros und Servern sowie die auf diesem Rechner gespeicherte Team-Passphrase. Jeder Rechner hat sein eigenes Masterpasswort.
+  - **Vergessen:** Es lässt sich nicht wiederherstellen. „Vergessen…“ löscht die lokal gespeicherten Passwörter und die Team-Passphrase.
+  - **Technik:** AES-256-GCM mit einem zufälligen Schlüssel, der in `master.json` per scrypt mit dem Masterpasswort verschlüsselt ist (`src/vault.js`).
+- **Hinterlegen:** Im Session-Dialog gibt es für SSH und Telnet ein Feld „Passwort“. Das Passwort wird mit dem Masterpasswort verschlüsselt gespeichert und landet nicht im Klartext im gespeicherten Fenster-Layout.
 - **SSH:** Beim Passwort-Prompt des Zielhosts (`user@host's password:` bzw. `Password:`) gibt MacT-1000 das gespeicherte Passwort einmal automatisch ein. Wird es abgelehnt, erscheint ein Hinweis und du gibst es von Hand ein. Prompts von Jump-Hosts und Schlüssel-Passphrasen werden nicht beantwortet (Passphrasen: Schlüsselbund-Option).
 - **Telnet:** Benutzer + Passwort werden bei `login:` / `Password:` eingegeben; das Häkchen „Auto-Login“ wird beim Eintippen eines Passworts automatisch gesetzt.
 - **Neu verbinden (ab 1.8.5):** Beim Neu verbinden (⌘R bzw. Strg+Umschalt+R, Kontextmenü, „Alle Sessions neu verbinden“) und beim Duplizieren nimmt MacT-1000 immer das aktuell gespeicherte Passwort der Session – auch wenn es seit dem ersten Verbinden geändert oder erst nachträglich gespeichert wurde. Die Passwort-Abfrage wird auch erkannt, wenn das Terminal Steuerzeichen mitschickt (z. B. die Windows-Konsole); Telnet erkennt zusätzlich `Passwort:`, `Kennwort:` und `Benutzername:`.
 - **Nach manueller Anmeldung speichern:** Meldest du dich per SSH oder Telnet von Hand mit Passwort an, blendet MacT-1000 nach erfolgreichem Login oben im Pane ein: „Passwort … speichern?“ mit *Speichern* / *Nicht jetzt* / *Nie für diese Session*. Bei einer Quick-Connect-Verbindung wird dabei die Session mit Passwort angelegt. Wurde das Passwort direkt erneut abgefragt (falsch), wird nichts angeboten; `sudo`-Abfragen werden ignoriert. Abschaltbar unter Einstellungen.
 - **Standard-Passwort pro Ordner (ab 1.7.0):** Rechtsklick auf einen Ordner → **„Standard-Passwort festlegen…“**. Es gilt für alle SSH- und Telnet-Sessions in diesem Ordner und in allen Unterordnern, die kein eigenes Passwort haben – praktisch, wenn z. B. alle Switche eines Standorts dasselbe Passwort nutzen. Hat ein Unterordner ein eigenes Standard-Passwort, gilt dieses (der nächstgelegene Ordner gewinnt). Ein eigenes Passwort der Session hat immer Vorrang. Ordner mit Standard-Passwort tragen in der Liste die Markierung **PW**; der Session-Dialog zeigt im leeren Passwortfeld „leer = Standard-Passwort des Ordners …“. Es wird wie die Session-Passwörter verschlüsselt gespeichert (macOS-Schlüsselbund bzw. Windows DPAPI), wandert beim Umbenennen und Verschieben des Ordners mit und wird beim Löschen des Ordners entfernt. Der Datei-Browser nutzt es ebenfalls. Mit Team-Passphrase in der Netzwerk-Konfiguration (ab 1.9.20) steht es verschlüsselt im Netzordner und auf allen Rechnern zur Verfügung, sonst bleibt es auf dem jeweiligen Rechner; im Konfigurations-Export mit Passwörtern ist es enthalten. Ändern oder entfernen: erneut Rechtsklick → „Standard-Passwort ändern…“.
-- **Schlüsselbund-Zugriff:** Da die App nicht mit einer Apple-Entwickler-ID signiert ist, fragt macOS nach einem Update evtl. „MacT-1000 möchte auf den Schlüssel „MacT-1000 Safe Storage“ zugreifen“ – mit dem Mac-Passwort und **Immer erlauben** bestätigen. Wird der Zugriff verweigert, bleiben die Passwörter verschlüsselt erhalten (früher gingen sie dabei verloren); die Session zeigt dann „gesperrt“ und das Passwort kann neu eingegeben werden.
+- **Schlüsselbund-Zugriff (nur bis zum Festlegen des Masterpassworts):** Da die App nicht mit einer Apple-Entwickler-ID signiert ist, fragt macOS nach einem Update evtl. „MacT-1000 möchte auf den Schlüssel „MacT-1000 Safe Storage“ zugreifen“ – mit dem Mac-Passwort und **Immer erlauben** bestätigen. Wird der Zugriff verweigert, bleiben die Passwörter verschlüsselt erhalten (früher gingen sie dabei verloren); die Session zeigt dann „gesperrt“ und das Passwort kann neu eingegeben werden.
 
 ## Terminalausgabe pro Pane protokollieren
 
@@ -661,6 +681,7 @@ src/serial.js     Serielle Konsole (serialport, /dev/cu.* bzw. COM-Ports)
 src/config-io.js  Export/Import der Konfiguration (inkl. Passwort-Verschlüsselung)
 src/rdp.js        RDP-Start über Windows App oder FreeRDP (macOS) bzw. mstsc.exe (Windows)
 src/store.js      Sessions/Einstellungen (verschlüsselte Passwörter), lokal oder Netzlaufwerk
+src/vault.js      Masterpasswort: Verschlüsselung der gespeicherten Passwörter
 src/shared.js     Gemeinsame Konfiguration: Sperre, Überwachung, Offline-Abgleich
 src/merge3.js     3-Wege-Zusammenführung gleichzeitiger Änderungen
 src/tftp.js       TFTP-Server (RFC 1350, blksize/tsize/timeout)
@@ -683,6 +704,7 @@ build/installer.nsh Ergänzungen für den Windows-Installer (Links, Ablösung vo
 beispiele/        Vorlagen: Automator-Ablauf, .command-Datei, AppleScript (macOS), Batch und PowerShell (Windows), CSV-Vorlage für den Session-Import
 renderer/csv-import.js CSV-Import von Sessions mit Ordnern und Unterordnern
 renderer/share.js Pane-Freigabe: Dialoge, Anzeige in der Kopfzeile, Zuschauerverwaltung, Schreibrecht-Anfragen
+renderer/themes.js Farbschemas; renderer/theme-editor.js Editor für eigene Farbschemas
 renderer/i18n.js  Sprachumschaltung Deutsch/Englisch; renderer/i18n-en.js enthält die englischen Texte
 renderer/         Oberfläche: Tabs, Split-Layout, Dialoge, Datei-Browser, Server-Tab, Makros und Makro-Schleifen, Aufrufe von außen (xterm.js)
 test/             Unit-, Telnet-, SCP-, Server- und End-to-End-Tests

@@ -1,12 +1,12 @@
 'use strict';
 /* Modale Dialoge: Session-Editor, Multi-Paste, Einstellungen, Bestätigung */
 
-function openModal({ title, body, buttons, width = 560, onClose, enterConfirms = false }) {
+function openModal({ title, body, buttons, width = 560, onClose, beforeClose, enterConfirms = false }) {
   const root = $('#modal-root');
   const backdrop = h('div', { class: 'modal-backdrop' });
   const footer = h('div', { class: 'modal-foot' });
   const box = h('div', { class: 'modal', style: { width: width + 'px' } },
-    h('div', { class: 'modal-head' }, h('span', null, title), h('button', { class: 'x', title: 'Schließen', onclick: () => close() }, '×')),
+    h('div', { class: 'modal-head' }, h('span', null, title), h('button', { class: 'x', title: 'Schließen', onclick: () => dismiss() }, '×')),
     h('div', { class: 'modal-body' }, body),
     footer);
   backdrop.appendChild(box);
@@ -18,12 +18,14 @@ function openModal({ title, body, buttons, width = 560, onClose, enterConfirms =
     onClose && onClose(result);
     if (prevFocus && prevFocus.focus) setTimeout(() => prevFocus.focus(), 0);
   }
+  /** Schließen per × oder Esc; beforeClose kann es verhindern (ungespeicherte Änderungen) */
+  async function dismiss() { if (!beforeClose || await beforeClose()) close(); }
   for (const b of buttons || []) {
     footer.appendChild(h('button', { class: 'btn ' + (b.cls || ''), onclick: async () => { const r = await b.click(close); if (r !== false && b.closes !== false) close(r); } }, b.label));
   }
   function onKey(e) {
     if (root.lastElementChild !== backdrop) return; // darüber liegt ein weiterer Dialog (z. B. Makro aus dem Session-Editor)
-    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    if (e.key === 'Escape') { e.stopPropagation(); dismiss(); }
     if (e.key === 'Enter' && e.repeat) return;
     if (e.key === 'Enter' && enterConfirms && !(e.target.tagName === 'BUTTON' && box.contains(e.target) && !e.target.classList.contains('primary'))) {
       // z.B. Schließen-Rückfrage: Enter bestätigt immer (auch wenn der Fokus noch im Terminal lag)
@@ -31,7 +33,7 @@ function openModal({ title, body, buttons, width = 560, onClose, enterConfirms =
       if (primary) { e.preventDefault(); e.stopPropagation(); primary.click(); }
       return;
     }
-    if (e.key === 'Enter' && (e.metaKey || (IS_WIN && e.ctrlKey) || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox'))) {
+    if (e.key === 'Enter' && (e.metaKey || (IS_WIN && e.ctrlKey) || (e.target.tagName === 'INPUT' && !['checkbox', 'color'].includes(e.target.type)))) {
       const primary = footer.querySelector('.primary');
       if (primary) { e.preventDefault(); primary.click(); }
     }
@@ -324,7 +326,7 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
         field('Benutzer', inp('username', cfg.username, { placeholder: 'optional' }))),
       h('div', { class: 'grid2' },
         field('Passwort', inp('password', cfg.password, { type: 'password', placeholder: cfg.passwordLocked ? 'gesperrt – neu eingeben' : fpwPh('optional – wird beim Login-Prompt automatisch eingegeben'), 'data-ph': cfg.passwordLocked ? '' : 'optional – wird beim Login-Prompt automatisch eingegeben' }),
-          cfg.passwordLocked ? 'Das gespeicherte Passwort konnte nicht entschlüsselt werden (' + (IS_WIN ? 'anderes Windows-Benutzerkonto?' : 'Zugriff auf den Schlüsselbund verweigert?') + '). Es bleibt erhalten; neu eingeben ersetzt es.' : teamPwShared() ? pwStorageHint() : (IS_WIN ? 'Wird verschlüsselt im Windows-Benutzerkonto gespeichert (DPAPI).' : 'Wird verschlüsselt gespeichert (macOS-Schlüsselbund). Für Schlüssel-Passphrasen die Schlüsselbund-Option unten nutzen.')),
+          cfg.passwordLocked ? pwLockedHint() : teamPwShared() || IS_WIN ? pwStorageHint() : pwStorageHint() + ' Für Schlüssel-Passphrasen die Schlüsselbund-Option unten nutzen.'),
         h('span')),
       h('div', { class: 'grid2' },
         field('Schlüsseldatei', h('span', { class: 'with-btn' }, idInput,
@@ -365,7 +367,7 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
       h('div', { class: 'checks' },
         chk('autoLogin', cfg.autoLogin ?? !!(cfg.password || cfg.passwordEnc), 'Auto-Login bei „login:“/„Password:“-Prompt (wird bei Eingabe eines Passworts automatisch aktiviert)'),
         chk('rawMode', cfg.rawMode, 'Raw-TCP (keine Telnet-Verhandlung, z.B. Konsolenserver-Ports)')),
-      h('p', { class: 'hint' }, teamPwShared() ? pwStorageHint() : IS_WIN ? 'Passwörter werden verschlüsselt (Windows-Datenschutz-API) abgelegt.' : 'Passwörter werden verschlüsselt im macOS-Schlüsselbund-Speicher abgelegt.'));
+      h('p', { class: 'hint' }, cfg.passwordLocked ? pwLockedHint() : pwStorageHint()));
     } else if (type === 'serial') {
       const portSel = h('select', { name: 'path' });
       const refresh = async () => {
@@ -429,8 +431,8 @@ async function sessionDialog({ cfg, mode = 'new', folders = [], onSubmit }) {
         field('Domäne', inp('domain', cfg.domain, { placeholder: 'optional' })),
         field('Auflösung', sel('resolution', cfg.resolution || 'dynamic', [['dynamic', 'Dynamisch (Fenster)'], ['fullscreen', 'Vollbild'], '1280x800', '1600x1000', '1920x1080', '2560x1440']))),
       field('Passwort', inp('password', cfg.password, { type: 'password', placeholder: cfg.passwordLocked ? 'gesperrt – neu eingeben' : 'optional' }),
-        IS_WIN ? 'Wird verschlüsselt im Windows-Benutzerkonto gespeichert (DPAPI). Marvin Mode: Anmeldung ohne Abfrage im Pane. Extern: wird vor dem Start für mstsc in der Windows-Anmeldeinformationsverwaltung hinterlegt (TERMSRV/Host).'
-          : 'Wird verschlüsselt gespeichert (macOS-Schlüsselbund) und bei FreeRDP automatisch eingegeben. Die Windows App verwaltet Passwörter selbst.'),
+        cfg.passwordLocked ? pwLockedHint() : IS_WIN ? 'Wird mit dem Masterpasswort verschlüsselt gespeichert. Marvin Mode: Anmeldung ohne Abfrage im Pane. Extern: wird vor dem Start für mstsc in der Windows-Anmeldeinformationsverwaltung hinterlegt (TERMSRV/Host).'
+          : 'Wird mit dem Masterpasswort verschlüsselt gespeichert und bei FreeRDP automatisch eingegeben. Die Windows App verwaltet Passwörter selbst.'),
       field('RD-Gateway', inp('gateway', cfg.gateway, { placeholder: 'optional, gateway.firma.de' })),
       h('div', { class: 'checks' },
         chk('clipboard', cfg.clipboard !== false, 'Zwischenablage teilen'),
@@ -600,6 +602,7 @@ async function multiPasteDialog({ panes, initialText, history, onSend }) {
 
 function settingsDialog(settings, onSave) {
   const s = settings;
+  const themeSel = themeSelect(s.theme);
   const body = h('div', { class: 'settings-form' },
     h('div', { class: 'grid2' },
       field('Sprache / Language', sel('language', s.language || 'auto', [['auto', 'Automatisch (System)'], ['de', 'Deutsch'], ['en', 'English']]))),
@@ -607,9 +610,12 @@ function settingsDialog(settings, onSave) {
       field('Schriftart', inp('fontFamily', s.fontFamily)),
       field('Schriftgröße', inp('fontSize', s.fontSize, { type: 'number', min: 8, max: 32 }))),
     h('div', { class: 'grid3' },
-      field('Farbschema', sel('theme', s.theme, Object.entries(THEMES).map(([k, t]) => [k, t.name]))),
+      field('Farbschema', themeSel),
       field('Cursor', sel('cursorStyle', s.cursorStyle, [['block', 'Block'], ['bar', 'Strich'], ['underline', 'Unterstrich']])),
       field('Scrollback (Zeilen)', inp('scrollback', s.scrollback, { type: 'number', min: 100, step: 1000 }))),
+    h('div', { class: 'grid2', style: { marginBottom: '10px' } },
+      h('button', { class: 'btn small', type: 'button', onclick: () => { const t = S.settings.theme; themeEditor({ onSaved: () => fillThemeSelect(themeSel, S.settings.theme !== t ? S.settings.theme : themeSel.value) }); } }, 'Farbschemas bearbeiten…'),
+      h('span', { class: 'hint', style: { alignSelf: 'center' } }, 'Eigene Farbschemas erstellen und ändern')),
     h('div', { class: 'grid2' },
       field('Standard-Shell', inp('defaultShell', s.defaultShell, { placeholder: IS_WIN ? 'leer = PowerShell (z.B. cmd.exe, wsl.exe)' : 'leer = $SHELL (z.B. /bin/zsh)' })),
       field('Download-Ordner (SCP)', inp('downloadDir', s.downloadDir, { placeholder: 'leer = ~/Downloads' }))),
@@ -618,6 +624,10 @@ function settingsDialog(settings, onSave) {
         ['external', 'Extern – eigenes Fenster (mstsc / Windows App)'],
         ['internal', 'Intern – im Fenster der Anwendung (mstsc)']]),
         IS_WIN ? 'Intern bettet die Remotedesktopverbindung (mstsc) direkt in das Pane ein.' : 'Intern ist nur unter Windows möglich; auf dem Mac öffnet RDP immer ein eigenes Fenster.')),
+    h('div', { class: 'grid2' },
+      field('Masterpasswort: Wartezeit beim Start (Sekunden)', inp('masterTimeout', s.masterTimeout ?? 30, { type: 'number', min: 1, max: 3600, step: 1 }),
+        'Ohne Eingabe startet MacT-1000 nach dieser Zeit ohne gespeicherte Passwörter, damit Aufrufe von außen weiterlaufen.'),
+      h('button', { class: 'btn small', type: 'button', style: { alignSelf: 'center' }, onclick: () => { m.close(); runCommand('masterPassword'); } }, 'Masterpasswort…')),
     h('div', { class: 'checks' },
       chk('cursorBlink', s.cursorBlink, 'Cursor blinkt'),
       chk('copyOnSelect', s.copyOnSelect, 'Markierten Text automatisch in die Zwischenablage kopieren'),
@@ -655,7 +665,7 @@ function settingsDialog(settings, onSave) {
       h('span', { class: 'hint', style: { alignSelf: 'center' } }, typeof VERSION !== 'undefined' && VERSION.info ? configVersionShort(VERSION.info) : '')));
   const m = openModal({ title: 'Einstellungen', body, width: 600, buttons: [
     { label: 'Abbrechen', click: () => {} },
-    { label: 'Speichern', cls: 'primary', click: () => { const f = readForm(body); f.fontSize = Number(f.fontSize) || 13; f.scrollback = Number(f.scrollback) || 10000; f.sharePort = Number(f.sharePort) || 7022; f.shareBind = String(f.shareBind || '').trim(); onSave(f); } }
+    { label: 'Speichern', cls: 'primary', click: () => { const f = readForm(body); f.fontSize = Number(f.fontSize) || 13; f.scrollback = Number(f.scrollback) || 10000; f.masterTimeout = Math.max(1, Math.min(3600, Math.round(Number(f.masterTimeout)) || 30)); f.sharePort = Number(f.sharePort) || 7022; f.shareBind = String(f.shareBind || '').trim(); onSave(f); } }
   ]});
 }
 

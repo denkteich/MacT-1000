@@ -287,7 +287,7 @@ function createWindow() {
     win.on(ev, () => sessions.rdpEmbedRefresh());
   }
   win.on('close', (e) => { if (!confirmQuit()) e.preventDefault(); });
-  win.on('closed', () => { paneLogs.stopAll(); win = null; });
+  win.on('closed', () => { for (const id of [...masterWaiters.keys()]) masterDone(id); paneLogs.stopAll(); win = null; });
   // Links aus dem Terminal im Standardbrowser öffnen
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
 }
@@ -347,6 +347,7 @@ function buildMenu() {
       { id: 'importSessionExport', label: `Sitzungsexport importieren (.${SESSION_EXPORT_EXTENSION})…`, click: () => send('importSessionExport') },
       { label: 'mRemoteNG / RDP-Dateien importieren…', click: () => send('importConnections') },
       { label: 'Netzwerk-Konfiguration (gemeinsam nutzen)…', click: () => send('sharedConfig') },
+      { label: 'Masterpasswort…', click: () => send('masterPassword') },
       { label: 'Nur Adressbuch exportieren (ohne Passwörter)…', click: exportSessions }
     ]},
     { label: 'Bearbeiten', submenu: [
@@ -394,6 +395,7 @@ function buildMenu() {
       { label: 'Obere Leiste ein/aus', accelerator: 'Cmd+Shift+B', click: () => send('toggleTopbar') },
       { label: 'Datei-Browser (SCP) ein/aus', accelerator: 'Cmd+Shift+F', click: () => send('toggleFiles') },
       { label: 'Server anzeigen (TFTP, FTP, HTTP, SFTP, DHCP, Syslog, NTP)', accelerator: 'Cmd+Alt+T', click: () => send('toggleServers') },
+      { label: 'Farbschemas…', click: () => send('themes') },
       { label: 'Schrift größer', accelerator: 'Cmd+Plus', click: () => send('fontInc') },
       { label: 'Schrift kleiner', accelerator: 'Cmd+-', click: () => send('fontDec') },
       { label: 'Schrift zurücksetzen', accelerator: 'Cmd+0', click: () => send('fontReset') },
@@ -499,6 +501,7 @@ async function exportSessions() {
 const configIO = require('./config-io');
 let pendingImport = null;
 ipcMain.handle('config:export', async (_e, { includePasswords, passphrase, ui } = {}) => {
+  if (includePasswords && store.masterStatus().locked && !(await store.needMaster('use')).ok) throw new Error(T('Dafür wird das Masterpasswort benötigt.'));
   const data = configIO.buildExport({
     sessions: store.getSessions(), settings: Object.fromEntries(Object.entries(store.getSettings()).filter(([k]) => !k.startsWith('shared'))), ui,
     includePasswords: !!includePasswords, passphrase, appVersion: store.appVersion(),
@@ -525,8 +528,10 @@ ipcMain.handle('config:pickImport', async () => {
 ipcMain.handle('config:applyImport', async (_e, { mode = 'merge', sessions = true, settings = true, ui = true, passphrase = '' } = {}) => {
   const p = pendingImport;
   if (!p) throw new Error('Keine Datei gewählt');
-  const passwords = p.secrets && passphrase ? configIO.decryptSecrets(p.secrets, passphrase) : {};
-  const res = { added: 0, updated: 0, passwords: Object.keys(passwords).length, settings: false };
+  let passwords = p.secrets && passphrase ? configIO.decryptSecrets(p.secrets, passphrase) : {};
+  let passwordsSkipped = 0;
+  if (sessions && Object.keys(passwords).length && !(await store.needMaster('save')).ok) { passwordsSkipped = Object.keys(passwords).length; passwords = {}; }
+  const res = { added: 0, updated: 0, passwords: Object.keys(passwords).length, passwordsSkipped, settings: false };
   const fpw = configIO.folderSecrets(passwords);
   const spw = configIO.sessionPwSecrets(passwords); // weitere Passwörter der Sessions (für Makros)
   if (sessions) {
@@ -538,6 +543,8 @@ ipcMain.handle('config:applyImport', async (_e, { mode = 'merge', sessions = tru
   if (sessions && Object.keys(fpw).length) await store.saveFolderPasswords(mode === 'replace' ? fpw : { ...store.getFolderPasswords(), ...fpw });
   res.folderPasswords = Object.keys(fpw).length;
   if (sessions && Object.keys(spw).length) await store.saveSessionPasswords(mode === 'replace' ? spw : { ...store.getSessionPasswords(), ...spw });
+  // Zusammenführen: vorhandene eigene Farbschemas bleiben, gleiche werden aktualisiert
+  if (settings && p.settings && mode === 'merge' && Array.isArray(p.settings.customThemes)) p.settings.customThemes = store.mergeThemes(store.getSettings().customThemes, p.settings.customThemes);
   if (settings && p.settings) { await store.saveSettings({ ...store.getSettings(), ...p.settings }, { patch: p.settings }); res.settings = true; }
   res.ui = ui && p.ui ? p.ui : null;
   pendingImport = null;
@@ -618,7 +625,7 @@ ipcMain.handle('xi:apply', async () => {
     }
     const r = await store.saveSessions([...existing, ...fresh], { protect });
     if (!r.ok && !r.pending) return { error: 'Import konnte nicht gespeichert werden.' };
-    return { count: fresh.length, folders: [...new Set(fresh.map(s => s.folder))], pending: !!r.pending };
+    return { count: fresh.length, folders: [...new Set(fresh.map(s => s.folder))], pending: !!r.pending, passwordsSkipped: r.passwordsSkipped || 0 };
   } catch (e) {
     return { error: e?.message === 'IMPORT_SECURE_STORAGE' ? 'Verschlüsselter Passwortspeicher nicht verfügbar.' : 'Import konnte nicht gespeichert werden.' };
   } finally {
@@ -699,7 +706,7 @@ ipcMain.handle('ci:apply', async () => {
     if (protect.size && !secureStorageOk()) return { error: 'Verschlüsselter Passwortspeicher nicht verfügbar.' };
     const r = await store.saveSessions([...existing, ...fresh], { protect });
     if (!r.ok && !r.pending) return { error: 'Import konnte nicht gespeichert werden.' };
-    return { count: fresh.length, folders: [...new Set(fresh.map(s => s.folder))], pending: !!r.pending };
+    return { count: fresh.length, folders: [...new Set(fresh.map(s => s.folder))], pending: !!r.pending, passwordsSkipped: r.passwordsSkipped || 0 };
   } catch (e) {
     return { error: e?.message === 'IMPORT_SECURE_STORAGE' ? 'Verschlüsselter Passwortspeicher nicht verfügbar.' : 'Import konnte nicht gespeichert werden.' };
   } finally {
@@ -840,6 +847,24 @@ ipcMain.handle('store:saveSettings', async (_e, s, patch) => {
   }
   return r;
 });
+// Masterpasswort für gespeicherte Passwörter
+ipcMain.handle('master:status', () => store.masterStatus());
+const masterCall = (fn) => async (_e, ...a) => { try { return await fn(...a.map(x => String(x ?? ''))); } catch (e) { return { ok: false, error: T(String(e && e.message || e)) }; } };
+ipcMain.handle('master:setup', masterCall(store.masterSetup));
+ipcMain.handle('master:unlock', masterCall(store.masterUnlock));
+ipcMain.handle('master:change', masterCall(store.masterChange));
+ipcMain.handle('master:lock', () => store.masterLock());
+ipcMain.handle('master:reset', () => store.masterReset());
+const masterWaiters = new Map();
+let masterSeq = 0;
+store.setMasterPrompt((reason) => new Promise((resolve) => {
+  if (!win || win.isDestroyed()) return resolve();
+  const reqId = ++masterSeq;
+  masterWaiters.set(reqId, resolve);
+  win.webContents.send('master:ask', { reqId, reason });
+}));
+const masterDone = (id) => { const r = masterWaiters.get(id); if (r) { masterWaiters.delete(id); r(); } };
+ipcMain.on('master:answer', (_e, reqId) => masterDone(reqId));
 // Gemeinsame Konfiguration auf Netzlaufwerk
 ipcMain.handle('shared:status', () => store.sharedStatus());
 ipcMain.handle('shared:probe', (_e, d) => store.sharedProbe(d));
@@ -994,16 +1019,17 @@ ipcMain.handle('srv:start', async (_e, k, o = {}) => {
   const s = store.getSettings();
   const saved = (s.servers && s.servers[k]) || {};
   let password = o.password || '';
-  if (!password && saved.passwordEnc && o.user && o.user === saved.user) { try { password = store.decLocal(saved.passwordEnc); } catch (_) {} }
+  if (!password && saved.passwordEnc && o.user && o.user === saved.user) { password = await store.openServerPassword(saved.passwordEnc); }
   const opts = {
     root: o.root, port: o.port, host: o.host, allowWrite: !!o.allowWrite, overwrite: !!o.allowWrite && !!o.overwrite, allowDelete: !!o.allowDelete,
     user: String(o.user || '').trim(), password, anonymous: !!o.anonymous, listing: o.listing !== false, authorizedKeys: o.authorizedKeys || '',
     extra: o.extra && typeof o.extra === 'object' ? { ...o.extra } : {}
   };
   await servers[k].start(opts);
+  const passwordEnc = password ? await store.sealServerPassword(password, o.user === saved.user ? saved.passwordEnc : '') : undefined;
   const cfg = { root: opts.root, port: Number(opts.port) || SRV_PORTS[k], host: opts.host || '0.0.0.0', allowWrite: opts.allowWrite, overwrite: opts.overwrite };
   if (['dhcp', 'syslog', 'ntp'].includes(k)) cfg.extra = (servers[k].opts && servers[k].opts.extra) || opts.extra;
-  else if (k !== 'tftp') Object.assign(cfg, { allowDelete: opts.allowDelete, user: opts.user, passwordEnc: password ? store.encLocal(password) : undefined });
+  else if (k !== 'tftp') Object.assign(cfg, { allowDelete: opts.allowDelete, user: opts.user, passwordEnc });
   if (k === 'ftp') cfg.anonymous = opts.anonymous;
   if (k === 'http') cfg.listing = opts.listing;
   if (k === 'ssh') cfg.authorizedKeys = opts.authorizedKeys;

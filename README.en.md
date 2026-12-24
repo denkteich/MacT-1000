@@ -23,8 +23,8 @@ The user interface is available in **English** and **German** – menus, dialogs
 ## Installation on macOS
 
 1. Unzip the matching ZIP file:
-   - `MacT-1000-1.9.20-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.20-x64-mac.zip` – Intel Macs
+   - `MacT-1000-1.9.23-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.23-x64-mac.zip` – Intel Macs
 2. Drag `MacT-1000.app` to `/Applications`.
 3. The app is ad-hoc signed but not notarized by Apple. Before the first start, run once in Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64-bit). Two variants:
 
 | | Installable (setup) | Portable |
 |---|---|---|
-| File | `MacT-1000-1.9.20-setup.exe` | `MacT-1000-1.9.20-portable.exe` |
+| File | `MacT-1000-1.9.23-setup.exe` | `MacT-1000-1.9.23-portable.exe` |
 | Installation | Wizard (English/German); default folder `%LOCALAPPDATA%\Programs\MacT-1000`, folder selectable; Start menu and desktop shortcut | none – copy the EXE anywhere (e.g. `C:\Tools`, USB stick) and start it |
 | Administrator rights | not required (installs for the current user only) | not required |
 | `mact1000://` links | registered during installation (former `wint1000://` links as well) | in the "External calls" window → "Set up links for this EXE" |
@@ -64,7 +64,7 @@ Features and user interface are the same as on macOS. Differences:
 | File browser | via SCP over the terminal's connection | via SCP (own connection, asks for password/passphrase itself; from 1.7.0, previously SFTP) |
 | RDP | "Windows App" or FreeRDP | Remote Desktop Connection (`mstsc.exe`) |
 | Serial | `/dev/cu.*` | COM ports, e.g. `COM3 115200` in Quick Connect |
-| Passwords | encrypted, key in the macOS Keychain | encrypted with the Windows user account (DPAPI) |
+| Passwords | encrypted with the master password (from 1.9.21) | encrypted with the master password (from 1.9.21) |
 | Menu | MacT-1000, File, Edit, Macros, View, Window | File, Edit, Macros, View, Help (Settings under File, About/Updates under Help) |
 | Keyboard shortcuts | ⌘ combinations | Ctrl+Shift or Alt+Shift, so that Ctrl+letter stays free for the shell – see "Keyboard shortcuts" |
 | File manager | Finder | Explorer |
@@ -89,7 +89,20 @@ Features and user interface are the same as on macOS. Differences:
 | Multi-Paste | Send text/commands to selected panes: as a block (bracketed paste) or line by line with a delay, placeholders `{{name}}`, `{{host}}`, `{{user}}`, `{{n}}`, history of the last 20 entries |
 | Sharing panes | Share a pane with other computers running MacT-1000 (pane menu → "Share session…"): encrypted via SSH, password, read only or write after approval, expiry, viewer list with disconnect; viewers connect via Quick Connect `share host` (see below) |
 | Session management | Sidebar with folders and subfolders of any depth (right-click → "New folder…" / "New subfolder…", move sessions and folders by drag & drop), colors, filter; passwords stored encrypted; export/import of the entire configuration; optional shared configuration on a network drive for all computers (see below) |
-| Convenience | Quick Connect (`user@host`, `telnet host 2001`, `/dev/cu.usbserial 115200` or `COM3 115200`, `rdp admin@host`), drag & drop of sessions onto panes (edge = open split), folder "Open all as tiles", search in the buffer, save buffer as log, copy/paste with right-click, 4 color schemes, layout restore, English and German user interface |
+| Convenience | Quick Connect (`user@host`, `telnet host 2001`, `/dev/cu.usbserial 115200` or `COM3 115200`, `rdp admin@host`), drag & drop of sessions onto panes (edge = open split), folder "Open all as tiles", search in the buffer, save buffer as log, copy/paste with right-click, 5 color schemes (one of them is "Hellmut Bier", a copy of "Light") plus an editor for your own (from 1.9.23, see "Your own color schemes"), layout restore, English and German user interface |
+
+## Your own color schemes (from 1.9.23)
+
+Menu **View → Color schemes…** or in the settings (⚙) → **"Edit color schemes…"**.
+
+![Color scheme editor](MacT-1000-Farbschema-Editor.png)
+
+- **Create:** select a scheme on the left as a template, then **"New scheme"**. It starts as a copy. The built-in schemes stay unchanged.
+- **Colors:** background, text, cursor, character under the cursor, selection and the 16 terminal colors (8 normal and 8 bright). Click the color field or enter a hex value (`#1d1f21` or short `#abc`). The preview shows every change immediately.
+- **Interface:** window, sidebar and dialogs light or dark; "Automatic" follows the background.
+- **"Save and use"** switches to the selected scheme, also in open panes. **"Save"** keeps the current scheme. Your own schemes then also appear in the settings under "Color scheme".
+- **Delete:** takes effect only after saving. If the deleted scheme is in use, "MacT-1000 Dark" is used instead.
+- **Passing on:** your own schemes are part of the export of the entire configuration; "Merge" on import keeps the existing ones. In the network configuration they are shared with the option "Also share general settings". Computers with 1.9.22 or older show "MacT-1000 Dark" instead.
 
 ## Exporting / importing the configuration
 
@@ -154,7 +167,7 @@ Menu **File → Network configuration (shared)…** or in Settings (⚙). Choose
 - **Network drive unreachable:** MacT-1000 continues with the last known state, changes are queued locally ("Network: pending" at the bottom of the sidebar) and synchronized automatically at the next contact.
 - **Passwords:** by default stored passwords stay local on each computer (encrypted). With a **team passphrase** (enter the same on all computers) they are additionally stored AES-256-GCM-encrypted in the shared file. Computers without the passphrase do not see the passwords but do not overwrite them either.
   - **From 1.9.20 all passwords:** besides the session passwords also the **default passwords of folders** and the **passwords for macros** (session editor → "Passwords for macros"). They are therefore available on all computers with the same team passphrase. Changes and deletions are picked up like the rest of the configuration (checked every 2 s); simultaneous changes to different passwords are merged.
-  - Each computer keeps a local copy encrypted with its keychain or DPAPI. This keeps working while the network drive is unreachable, and everything stays after disconnecting.
+  - Each computer keeps a local copy encrypted with its own master password. This keeps working while the network drive is unreachable, and everything stays after disconnecting.
   - Local passwords missing from the file are uploaded when the team passphrase is turned on – folder passwords only for folders that exist in the shared configuration.
   - Please update all computers to 1.9.20 or newer: older versions do not know the new entries and remove them from the file when saving. 1.9.20 then uploads them again from its local copy automatically.
 - When enabling with an existing file: **Merge**, **Use file** or **Upload local configuration**. Before every change the previous version is saved with date and time in the subfolder `MacT-1000-Backups/`, e.g. `MacT-1000-config_2026-11-08_14-30-05_rev42.json`.
@@ -444,7 +457,7 @@ In an SSH pane click **⇅** in the pane bar (or ⇧⌘F / Ctrl+Shift+D, or pane
 - **Owner and group (chown/chgrp):** Right-click a single file → **“Change owner and group…”**. Enter a name valid on the SSH host or a numeric UID/GID; SFTP-only connections require numeric IDs. Leave either field blank to keep its current value. The SSH user must have the necessary permissions on the host; MacT-1000 does not use `sudo`. Directories and symbolic links are not changed.
 - **Transfers** appear at the bottom with progress, speed and remaining time; running ones can be canceled with ×. Before overwriting existing files you are asked.
 
-**Login (macOS):** terminal and file browser share one SSH connection (OpenSSH `ControlMaster`, sockets in `~/.mact1000/cm/`). If the terminal session is logged in, there is no second password/2FA prompt. If no session is open, MacT-1000 asks once in its own dialog for password or host key and keeps that connection open for up to 10 minutes without use; it is closed when MacT-1000 quits. Keys from the Keychain and ssh-agent are used as usual.
+**Login (macOS):** terminal and file browser share one SSH connection (OpenSSH `ControlMaster`, sockets in `~/.mact1000/cm/`, for long user names from 1.9.22 in `/tmp/mact1000-<user ID>/`). If the terminal session is logged in, there is no second password/2FA prompt. If no session is open, MacT-1000 asks once in its own dialog for password or host key and keeps that connection open for up to 10 minutes without use; it is closed when MacT-1000 quits. Keys from the Keychain and ssh-agent are used as usual.
 
 A key file selected in the SSH session (including `-i` or `-o IdentityFile=…`) also applies to the file browser. Different key profiles for the same destination use separate connections.
 
@@ -517,7 +530,7 @@ Macros send input depending on the terminal output – e.g. login on a switch, c
 **Session passwords (from 1.9.19):** When a macro runs in a pane of a saved session, MacT-1000 fills in its passwords without asking at start:
 - `{{Password}}` (German interface: `{{Passwort}}`, both work) is the saved password of the SSH or Telnet session, otherwise the default password of its folder. Recorded macros containing `{{Password}}` therefore run without a prompt.
 - **Further passwords** are entered in the session editor under **"Passwords for macros"** with their own name, e.g. `Enable` → `{{Enable}}` in the macro. This works for SSH, Telnet, serial sessions, local shells and custom commands. Without a session password of its own (serial, local), a further password may also be called `Password`, e.g. for the console login.
-- Like the folder passwords, the further passwords are stored encrypted (`session-passwords.json`, keychain or DPAPI). With a team passphrase in the network configuration (from 1.9.20) they are additionally stored encrypted in the network folder and available on all computers. A configuration export with passwords contains them encrypted. Duplicating a session copies them.
+- Like the folder passwords, the further passwords are stored encrypted (`session-passwords.json`, with the master password). With a team passphrase in the network configuration (from 1.9.20) they are additionally stored encrypted in the network folder and available on all computers. A configuration export with passwords contains them encrypted. Duplicating a session copies them.
 - Each pane only gets the passwords of its own session. If a macro runs in several panes via Multi-Input and a value is missing in one of them, it is asked for once (hidden) and used only there.
 - Anything no session provides is asked for at start as before. To be asked despite a saved password, use a different name in the macro, e.g. `{{New password}}`.
 
@@ -556,7 +569,14 @@ Sessions are not re-established in the process – SSH, Telnet and serial connec
 
 ## Passwords
 
-- **Store:** the session dialog has a "Password" field for SSH and Telnet. The password is stored encrypted (Electron safeStorage; key in the macOS Keychain or protected by the Windows user account) and never ends up in plain text in the saved window layout.
+- **Master password (from 1.9.21):** a master password (at least 8 characters) is required to save passwords. MacT-1000 asks for it when you first save one and then at every start.
+  - **Time limit:** without input, MacT-1000 continues after 30 seconds without saved passwords so that external calls keep running. Every keystroke restarts the time. Adjustable under Settings → "Master password: waiting time at start" (1 to 3600 seconds). Connections then ask for the password themselves.
+  - **Later:** File menu → **"Master password…"** or a click on "Passwords locked" at the bottom of the sidebar. You can also change, lock and reset it there.
+  - **Existing passwords** from older versions stay usable and are carried over when you set the master password. Older versions can no longer read them afterwards.
+  - **Protected** are the passwords of sessions, folders, macros and servers as well as the team passphrase saved on this computer. Each computer has its own master password.
+  - **Forgotten:** it cannot be recovered. "Forgotten…" deletes the locally saved passwords and the team passphrase.
+  - **Technology:** AES-256-GCM with a random key, which is stored in `master.json` encrypted via scrypt with the master password (`src/vault.js`).
+- **Store:** the session dialog has a "Password" field for SSH and Telnet. The password is stored encrypted with the master password and never ends up in plain text in the saved window layout.
 - **SSH:** at the password prompt of the target host (`user@host's password:` or `Password:`) MacT-1000 enters the stored password once automatically. If it is rejected, a notice appears and you enter it manually. Prompts of jump hosts and key passphrases are not answered (passphrases on macOS: Keychain option).
 - **Telnet:** user + password are entered at `login:` / `Password:`; the "Auto-login" checkbox is set automatically when you type a password.
 - **Reconnect (from 1.8.5):** When reconnecting (⌘R or Ctrl+Shift+R, context menu, "Reconnect all sessions") and when duplicating, MacT-1000 always uses the currently stored password of the session – even if it was changed since the first connection or saved afterwards. The password prompt is also detected when the terminal sends control characters along with it (e.g. the Windows console); Telnet additionally recognizes `Passwort:`, `Kennwort:` and `Benutzername:`.
@@ -662,6 +682,7 @@ src/telnet.js      Telnet client (RFC 854, NAWS, TTYPE)
 src/serial.js      Serial console (serialport, /dev/cu.* or COM ports)
 src/config-io.js   Export/import of the configuration (including password encryption)
 src/rdp.js         RDP start via Windows App or FreeRDP (macOS) or mstsc.exe (Windows)
+src/vault.js       Master password: encryption of the saved passwords
 src/store.js       Sessions/settings (encrypted passwords), local or network drive
 src/shared.js      Shared configuration: lock, monitoring, offline sync
 src/merge3.js      3-way merge of simultaneous changes
@@ -683,6 +704,7 @@ build/installer.nsh Additions for the Windows installer (links, replacing WinT-1
 beispiele/         Templates: Automator workflow, .command file, AppleScript (macOS), batch and PowerShell (Windows), CSV template for the session import
 renderer/csv-import.js CSV import of sessions with folders and subfolders
 renderer/share.js  Pane sharing: dialogs, header indicator, viewer management, write requests
+renderer/themes.js color schemes; renderer/theme-editor.js editor for your own color schemes
 renderer/i18n.js   Language switching English/German; renderer/i18n-en.js contains the English texts
 renderer/          User interface: tabs, split layout, dialogs, file browser, servers tab, macros and loops, external calls (xterm.js)
 test/              Unit, Telnet, SCP, server and end-to-end tests

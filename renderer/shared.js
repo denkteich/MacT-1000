@@ -4,6 +4,9 @@
  * Gemeinsame Konfiguration auf einem Netzlaufwerk – Dialog, Statusanzeige, automatisches Neuladen.
  */
 const SHARED = { status: { enabled: false } };
+/** Eigene Speichervorgänge (Sessions, Passwörter, Einstellungen); last = Ende des letzten */
+const SAVES = { last: Promise.resolve() };
+function trackSave(p) { const prev = SAVES.last; SAVES.last = Promise.allSettled([prev, p]); return p; }
 
 function errText(e) { return String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); }
 function fmtTime(d) { try { return d ? new Date(d).toLocaleString(LOC()) : ''; } catch (_) { return d || ''; } }
@@ -35,13 +38,20 @@ async function refreshSharedStatus() {
 
 /** Andere Rechner haben etwas geändert → Adressbuch, Ordner, Makros und ggf. Einstellungen neu laden */
 async function reloadFromShared(info = {}) {
-  S.sessions = await api.getSessions();
-  const st = await api.getSettings();
-  S.settings = st;
-  await loadFolderPw(); // Ordner- und Makro-Passwörter (mit Team-Passphrase aus dem Netzordner)
+  // läuft gerade ein eigener Speichervorgang, danach (erneut) laden – sonst überschriebe der ältere Stand die eigene Änderung
+  for (let i = 0; i < 10; i++) {
+    const p = SAVES.last;
+    await p;
+    const [sessions, settings, folderPw, sessionPw] = await Promise.all([api.getSessions(), api.getSettings(), api.getFolderPasswords(), api.getSessionPasswords()]);
+    if (SAVES.last !== p) continue;
+    S.sessions = sessions; S.settings = settings;
+    S.folderPw = folderPw || {}; S.sessionPw = sessionPw || {}; // mit Team-Passphrase aus dem Netzordner
+    break;
+  }
   applySettings();
   renderSidebar();
   await refreshSharedStatus();
+  await refreshMasterStatus();
   if (!info.silent) {
     const who = info.by ? ` von ${info.by}` : '';
     toast(info.resynced ? 'Netzwerk-Konfiguration wieder erreichbar – lokale Änderungen abgeglichen' : `Konfiguration${who} aktualisiert`, 3200);
@@ -58,12 +68,20 @@ function pwStorageHint() {
   if (teamPwShared()) {
     return 'Wird verschlüsselt mit der Team-Passphrase in der Netzwerk-Konfiguration gespeichert und steht auf allen Rechnern mit derselben Passphrase zur Verfügung.';
   }
-  if (st.enabled) return (IS_WIN ? 'Wird verschlüsselt im Windows-Benutzerkonto gespeichert (DPAPI)' : 'Wird verschlüsselt gespeichert (macOS-Schlüsselbund)') + ', nur auf diesem Rechner. Zum Teilen in der Netzwerk-Konfiguration „Passwörter im Team teilen“ einschalten.';
-  return IS_WIN ? 'Wird verschlüsselt im Windows-Benutzerkonto gespeichert (DPAPI).' : 'Wird verschlüsselt gespeichert (macOS-Schlüsselbund).';
+  if (st.enabled) return 'Wird mit dem Masterpasswort verschlüsselt gespeichert' + ', nur auf diesem Rechner. Zum Teilen in der Netzwerk-Konfiguration „Passwörter im Team teilen“ einschalten.';
+  return 'Wird mit dem Masterpasswort verschlüsselt auf diesem Rechner gespeichert.';
+}
+
+/** Hinweis, wenn eine Session ein Passwort hat, das gerade nicht lesbar ist */
+function pwLockedHint() {
+  return MASTER.status.locked
+    ? 'Das gespeicherte Passwort ist gesperrt, bis das Masterpasswort eingegeben ist. Es bleibt erhalten; neu eingeben ersetzt es.'
+    : 'Das gespeicherte Passwort konnte nicht entschlüsselt werden. Es bleibt erhalten; neu eingeben ersetzt es.';
 }
 
 /** Rückgabe von saveSessions/saveSettings prüfen */
 function checkSaveResult(r) {
+  if (r && r.passwordsSkipped) toast('Passwort nicht gespeichert. Dafür wird das Masterpasswort benötigt.', 5000);
   if (r && r.pending) {
     toast('Netzlaufwerk: ' + (r.error || 'nicht erreichbar') + ' – Änderung lokal gespeichert, wird später abgeglichen', 4200);
     refreshSharedStatus();
@@ -411,7 +429,7 @@ async function sharedConfigDialog() {
       + (st.newestAppVersion && st.newestAppVersion !== st.writtenWith ? ` · neueste beteiligte Version: ${st.newestAppVersion}` : '')
       + ` · diese Version: ${st.appVersion || ''}`) : null,
     st.enabled && st.newer ? h('div', { class: 'ver-warn' }, `Die Datei wurde mit einer neueren Version (${st.newestAppVersion}) bearbeitet. Bitte MacT-1000 auf diesem Mac aktualisieren – Einstellungen, die diese Version noch nicht kennt, werden hier nicht angezeigt.`) : null,
-    st.enabled && st.secretsState === 'nopass' ? h('div', null, 'Die Datei enthält Team-Passwörter – zum Verwenden Team-Passphrase eintragen.') : null,
+    st.enabled && st.secretsLocked ? h('div', null, 'Die Team-Passwörter sind gesperrt, bis das Masterpasswort eingegeben ist.') : st.enabled && st.secretsState === 'nopass' ? h('div', null, 'Die Datei enthält Team-Passwörter – zum Verwenden Team-Passphrase eintragen.') : null,
     st.enabled && st.secretsState === 'mismatch' ? h('div', null, 'Team-Passphrase passt nicht zur Datei – Passwörter bleiben nur lokal.') : null);
 
   let probeSeq = 0;
@@ -447,7 +465,7 @@ async function sharedConfigDialog() {
     field('Backups behalten (vor jeder Änderung, mit Datum und Uhrzeit)', backupRow),
     h('p', { class: 'hint' }, 'Mit Team-Passphrase stehen alle gespeicherten Passwörter (der Sessions, Standard-Passwörter der Ordner und Passwörter für Makros) '
       + 'AES-256-verschlüsselt in der Datei und auf allen Rechnern mit derselben Passphrase zur Verfügung. '
-      + 'Ohne Team-Passphrase bleiben sie auf jedem Rechner lokal (Schlüsselbund-verschlüsselt). '
+      + 'Ohne Team-Passphrase bleiben sie auf jedem Rechner lokal (mit dem Masterpasswort verschlüsselt). '
       + 'Fenstergröße, Seitenleiste, Standard-Shell und Download-Ordner bleiben immer lokal.'),
     err);
 

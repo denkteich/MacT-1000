@@ -2,6 +2,7 @@
 const { app, safeStorage } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { Vault, isSealed } = require('./vault');
 
 const DEFAULT_SETTINGS = {
   fontFamily: process.platform === 'win32' ? '"Cascadia Mono", Consolas, "Courier New", monospace' : 'Menlo, "SF Mono", Monaco, "Courier New", monospace',
@@ -21,6 +22,7 @@ const DEFAULT_SETTINGS = {
   loadKeychainKeys: true,
   updateCheck: true,
   autoUpdate: true,
+  masterTimeout: 30, // Sekunden, die beim Start auf das Masterpasswort gewartet wird
   language: 'auto'
 };
 
@@ -85,14 +87,39 @@ function writeJson(file, data) {
   fs.renameSync(tmp, p);
 }
 
-// Passwörter werden mit safeStorage (macOS-Schlüsselbund) verschlüsselt abgelegt
+// ---------- Masterpasswort ----------
+// Neue Passwörter werden nur mit Masterpasswort gespeichert (vault.js). Einträge aus Versionen vor 1.9.21 (safeStorage =
+// Schlüsselbund bzw. DPAPI) bleiben lesbar, bis ein Masterpasswort festgelegt ist, und werden dann umgeschlüsselt.
+const vault = new Vault(dir);
+let masterPrompt = null;  // fragt im Fenster nach dem Masterpasswort (festlegen oder entsperren)
+let asking = null;        // laufende Abfrage (gleichzeitige Speichervorgänge teilen sie sich)
+let declinedAt = 0;
+/** Masterpasswort sicherstellen → { ok, asked } */
+async function needMaster(reason = 'save') {
+  if (vault.unlocked) return { ok: true, asked: false };
+  if (!masterPrompt || Date.now() - declinedAt < 2000) return { ok: false, asked: true };
+  if (!asking) {
+    asking = Promise.resolve().then(() => masterPrompt(reason)).catch(() => {}).then(() => { if (!vault.unlocked) declinedAt = Date.now(); asking = null; });
+  }
+  await asking;
+  return { ok: vault.unlocked, asked: true };
+}
+/** Fenster neu laden lassen: nach dem Entsperren stehen Passwörter bereit, nach dem Ablehnen wurde eins nicht gespeichert */
+const reloadWindow = () => notifyFn('changed', { silent: true, master: true });
+
 function enc(pw, required = false) {
+  if (vault.configured) return { passwordEnc: vault.seal(pw) };
   try { if (safeStorage.isEncryptionAvailable()) return { passwordEnc: safeStorage.encryptString(pw).toString('base64') }; } catch (_) {}
   if (required) throw new Error('IMPORT_SECURE_STORAGE');
   return { password: pw };
 }
 function dec(s) {
   if (s.passwordEnc) {
+    if (vault.locked) return { ...s, passwordLocked: true };
+    if (isSealed(s.passwordEnc)) {
+      try { return { ...s, password: vault.open(s.passwordEnc), passwordEnc: undefined }; }
+      catch (_) { return { ...s, passwordLocked: true }; }
+    }
     try { return { ...s, password: safeStorage.decryptString(Buffer.from(s.passwordEnc, 'base64')), passwordEnc: undefined }; }
     catch (_) { return { ...s, passwordLocked: true }; } // verschlüsselt behalten statt still zu verwerfen
   }
@@ -111,12 +138,12 @@ const configIO = require('./config-io');
 const ALWAYS_SHARED = ['macros', 'triggers', 'bannerPresets', 'sessionFolders', 'configBackupKeep'];
 // niemals gemeinsam – gehören zum jeweiligen Rechner
 const LOCAL_ONLY = new Set(['language', 'windowWidth', 'windowHeight', 'sidebarWidth', 'sidebarVisible', 'topbarVisible', 'rdpMode', 'downloadDir', 'defaultShell',
-  'loadKeychainKeys', 'updateCheck', 'autoUpdate', 'extAllow', 'extDistribute', 'extTrusted', 'copySelV1523', 'tftpDir', 'tftpPort', 'tftpHost', 'tftpAllowWrite', 'tftpOverwrite', 'servers', 'sharedDir', 'sharedAllSettings', 'sharedTeamPassEnc', 'sharedTeamPass',
+  'loadKeychainKeys', 'masterTimeout', 'updateCheck', 'autoUpdate', 'extAllow', 'extDistribute', 'extTrusted', 'copySelV1523', 'tftpDir', 'tftpPort', 'tftpHost', 'tftpAllowWrite', 'tftpOverwrite', 'servers', 'sharedDir', 'sharedAllSettings', 'sharedTeamPassEnc', 'sharedTeamPass',
   'shareAllow', 'shareExtNoConfirm', 'sharePort', 'shareBind', 'shareViewerName']);
 
 let shared = null;
 let notifyFn = () => {};
-const view = { sessions: null, settings: null, secrets: null }; // Stand, den das Fenster zuletzt geladen hat
+const view = { sessions: null, settings: null, secrets: null, blind: false }; // blind = mit gesperrtem Masterpasswort geladen; Stand, den das Fenster zuletzt geladen hat
 
 const localSettingsRaw = () => readJson('settings.json', {});
 const localSettings = () => ({ ...DEFAULT_SETTINGS, ...localSettingsRaw() });
@@ -125,11 +152,14 @@ const active = () => !!(shared && shared.enabled);
 const stripPw = (s) => { if (!s || typeof s !== 'object') return s; const { password, passwordEnc, passwordLocked, ...r } = s; return r; };
 
 function encLocal(str) {
+  if (vault.configured) return vault.seal(str);
   try { if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(str).toString('base64'); } catch (_) {}
   return 'raw:' + Buffer.from(str, 'utf8').toString('base64');
 }
 function decLocal(v) {
   if (typeof v !== 'string') throw new Error('leer');
+  if (vault.locked) throw new Error('MASTER_LOCKED');
+  if (isSealed(v)) return vault.open(v);
   if (v.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(v.slice(4), 'base64'));
   if (v.startsWith('raw:')) return Buffer.from(v.slice(4), 'base64').toString('utf8');
   throw new Error('unbekannt');
@@ -168,6 +198,10 @@ async function saveFolderPasswords(map, { fromView = false } = {}) {
   const base = (fromView && folderView) || getFolderPasswords();
   const set = {}, del = [];
   for (const [f, pw] of Object.entries(next)) if (base[f] !== pw) set[f] = pw;
+  // Umbenannte/verschobene Ordner behalten ihr Passwort auch ohne neues Entsperren
+  const master = Object.keys(set).length ? await needMaster('save') : { ok: true, asked: false };
+  let skipped = 0;
+  if (!master.ok) for (const f of Object.keys(set)) { delete set[f]; if (base[f] === undefined) delete next[f]; else next[f] = base[f]; skipped++; }
   for (const f of Object.keys(base)) if (!(f in next)) del.push(f);
   // lokal: nicht entschlüsselbare Einträge (z.B. anderer Benutzer) bleiben, sofern nicht ausdrücklich gesetzt/gelöscht
   const raw = readJson(FOLDER_PW_FILE, {});
@@ -178,7 +212,8 @@ async function saveFolderPasswords(map, { fromView = false } = {}) {
   const tset = {};
   for (const [f, pw] of Object.entries(set)) tset[FOLDER_KEY + f] = pw;
   const r = await commitSecrets(tset, del.map(f => FOLDER_KEY + f));
-  return { ok: !r || r.ok, pending: !!(r && r.pending), error: (r && r.error) || '', count: Object.keys(raw).length };
+  if (master.asked) reloadWindow();
+  return { passwordsSkipped: skipped, ok: !r || r.ok, pending: !!(r && r.pending), error: (r && r.error) || '', count: Object.keys(raw).length };
 }
 
 // ---------- Weitere Passwörter einer Session (für Makros, {{Name}}) ----------
@@ -228,6 +263,17 @@ function normPwList(list) {
 async function saveSessionPasswords(map, { fromView = false } = {}) {
   map = map && typeof map === 'object' ? map : {};
   const base = (fromView && spwView) || getSessionPasswords();
+  const isNew = (id, x) => !x.locked && !normPwList(base[id]).some(y => y.name === x.name && y.password === x.password);
+  const adds = Object.keys(map).some(id => normPwList(map[id]).some(x => isNew(id, x)));
+  const master = adds ? await needMaster('save') : { ok: true, asked: false };
+  let skipped = 0;
+  if (!master.ok) {
+    map = { ...map };
+    for (const id of Object.keys(map)) {
+      const old = normPwList(base[id]);
+      map[id] = normPwList(map[id]).map(x => { if (!isNew(id, x)) return x; skipped++; return old.find(y => y.name === x.name); }).filter(Boolean);
+    }
+  }
   const raw = readJson(SESSION_PW_FILE, {});
   const sec = teamSecretsNow();
   const tset = {}, tdel = [];
@@ -254,7 +300,8 @@ async function saveSessionPasswords(map, { fromView = false } = {}) {
   writeJson(SESSION_PW_FILE, raw);
   spwView = clone(next);
   const r = await commitSecrets(tset, tdel);
-  return { ok: !r || r.ok, pending: !!(r && r.pending), error: (r && r.error) || '', count: Object.keys(raw).length };
+  if (master.asked) reloadWindow();
+  return { passwordsSkipped: skipped, ok: !r || r.ok, pending: !!(r && r.pending), error: (r && r.error) || '', count: Object.keys(raw).length };
 }
 
 // ---------- Alle Passwörter im Passwortfach der Netzwerk-Konfiguration (Team-Passphrase) ----------
@@ -362,7 +409,7 @@ function getSessions({ trackView = false } = {}) {
   if (!active()) return localGetSessions();
   const pw = readJson('passwords.json', {});
   const sec = shared.local.secrets || {};
-  if (trackView) { view.sessions = clone(shared.local.sessions); view.secrets = clone(shared.local.secrets); }
+  if (trackView) { view.sessions = clone(shared.local.sessions); view.secrets = clone(shared.local.secrets); view.blind = vault.locked; }
   const team = teamOn();
   const tomb = tombOf(sec);
   return shared.local.sessions.map(s => {
@@ -375,10 +422,10 @@ function getSessions({ trackView = false } = {}) {
   });
 }
 
-function baseFor(fromView) {
+function baseFor(fromView, v = view) {
   const L = shared.local;
   if (!fromView) return clone(L);
-  return { sessions: view.sessions || L.sessions, settings: view.settings || L.settings, secrets: view.secrets === null ? L.secrets : view.secrets };
+  return { sessions: v.sessions || L.sessions, settings: v.settings || L.settings, secrets: v.secrets === null ? L.secrets : v.secrets };
 }
 async function commitShared(ours, base, fromView) {
   const r = await shared.commit(ours, base);
@@ -393,8 +440,27 @@ async function commitShared(ours, base, fromView) {
 
 async function saveSessions(list, { fromView = false, protect = new Set() } = {}) {
   list = Array.isArray(list) ? list.filter(Boolean) : [];
-  if (!active()) { localSaveSessions(list, protect); return { ok: true }; }
-  const b = baseFor(fromView);
+  // neue oder geänderte Passwörter nur mit Masterpasswort
+  let master = { ok: true, asked: false }, skipped = 0;
+  const seen = { ...view, blind: fromView ? view.blind : vault.locked };
+  if (!vault.unlocked) {
+    const cur = new Map(getSessions().map(s => [s.id, s]));
+    const isNew = (s) => s.password && (cur.get(s.id) || {}).password !== s.password;
+    if (list.some(isNew)) master = await needMaster('save');
+    if (!master.ok) {
+      list = list.map((s) => {
+        if (!isNew(s)) return s;
+        skipped++;
+        const { password, passwordEnc, passwordLocked, ...rest } = s;
+        const old = cur.get(s.id) || {};
+        for (const k of ['password', 'passwordEnc', 'passwordLocked']) if (old[k] !== undefined) rest[k] = old[k];
+        return rest;
+      });
+    }
+  }
+  const done = (r) => { if (master.asked) reloadWindow(); return skipped ? { ...r, passwordsSkipped: skipped } : r; };
+  if (!active()) { localSaveSessions(list, protect); return done({ ok: true }); }
+  const b = baseFor(fromView, seen);
   const pw = readJson('passwords.json', {});
   const team = shared.teamSecrets && b.secrets !== null;
   let secrets = b.secrets === null ? null : { ...(b.secrets || {}) };
@@ -405,7 +471,7 @@ async function saveSessions(list, { fromView = false, protect = new Set() } = {}
       pw[s.id] = enc(s.password, protect.has(s.id));
       if (team && secrets[s.id] !== s.password) set[s.id] = s.password;
     }
-    else if (!s.passwordLocked) { delete pw[s.id]; if (team && secrets[s.id] !== undefined) del.push(s.id); } // gelöscht → Löschvermerk
+    else if (!s.passwordLocked) { delete pw[s.id]; if (team && secrets[s.id] !== undefined && !seen.blind) del.push(s.id); } // gelöscht → Löschvermerk
   }
   for (const id of Object.keys(pw)) if (!ids.has(id)) delete pw[id];
   if (secrets) {
@@ -420,7 +486,7 @@ async function saveSessions(list, { fromView = false, protect = new Set() } = {}
   const ours = { sessions: list.map(stripPw), settings: b.settings, secrets };
   const r = await commitShared(ours, b, fromView);
   if (fromView) { view.sessions = clone(shared.local.sessions); view.secrets = clone(shared.local.secrets); }
-  return r;
+  return done(r);
 }
 
 async function deleteSessionFolder(folder, confirmedIds, confirmedFolders) {
@@ -518,10 +584,120 @@ function initShared(notify, appVersion) {
   });
   const ls = localSettings();
   if (ls.sharedDir) {
-    const p = shared.start(ls.sharedDir, teamPass(ls));
+    const p = shared.start(ls.sharedDir, teamPass(ls), { secretsLocked: vault.locked });
     try { mirrorTeamSecrets(); } catch (_) {} // Stand aus dem lokalen Cache
     p.then(() => onSharedChanged()).catch(() => {});
   }
+}
+
+// ---------- Masterpasswort verwalten ----------
+async function requireMaster() {
+  const m = await needMaster('save');
+  if (!m.ok) throw new Error('Dafür wird das Masterpasswort benötigt.');
+  return m;
+}
+/** alle lokal gespeicherten Passwörter durchgehen: fn(Wert, safeStorage-Format ohne Kennung) → neuer Wert, null = entfernen */
+function rewriteStored(fn) {
+  const file = (name, fallback, edit) => {
+    const data = readJson(name, fallback);
+    const before = JSON.stringify(data);
+    edit(data);
+    if (JSON.stringify(data) !== before) writeJson(name, data);
+  };
+  const entry = (o) => { // { passwordEnc } bzw. { password } (ohne Schlüsselbund)
+    if (!o || typeof o !== 'object') return;
+    const old = o.passwordEnc ? o.passwordEnc : (o.password ? 'raw:' + Buffer.from(o.password, 'utf8').toString('base64') : null);
+    if (!old) return;
+    const v = fn(old.startsWith('raw:') || isSealed(old) ? old : 'enc:' + old, true);
+    if (v === undefined) return;
+    delete o.password; delete o.passwordEnc;
+    if (v !== null) o.passwordEnc = v;
+  };
+  const prop = (o, k) => { if (!o || typeof o[k] !== 'string') return; const v = fn(o[k]); if (v === null) delete o[k]; else if (v !== undefined) o[k] = v; };
+  file('sessions.json', [], (l) => { if (Array.isArray(l)) l.forEach(entry); });
+  file('passwords.json', {}, (m) => { for (const k of Object.keys(m)) { entry(m[k]); if (!m[k] || !m[k].passwordEnc) delete m[k]; } });
+  file(FOLDER_PW_FILE, {}, (m) => { for (const k of Object.keys(m)) prop(m, k); });
+  file(SESSION_PW_FILE, {}, (m) => {
+    for (const k of Object.keys(m)) { if (!Array.isArray(m[k])) continue; m[k].forEach(x => prop(x, 'value')); m[k] = m[k].filter(x => x && x.value); if (!m[k].length) delete m[k]; }
+  });
+  file('settings.json', {}, (s) => {
+    prop(s, 'sharedTeamPassEnc');
+    for (const c of Object.values(s.servers || {})) prop(c, 'passwordEnc');
+  });
+}
+/** Einträge aus älteren Versionen mit dem Masterpasswort verschlüsseln; nicht lesbare bleiben unverändert */
+function sealStored() {
+  rewriteStored((v) => { if (isSealed(v)) return undefined; try { return vault.seal(decLocal(v)); } catch (_) { return undefined; } });
+}
+/** Gibt es lokal gespeicherte Passwörter? */
+function hasStored() {
+  let n = 0;
+  const any = (o) => o && (o.passwordEnc || o.password);
+  n += (readJson('sessions.json', []) || []).filter(any).length + Object.values(readJson('passwords.json', {})).filter(any).length;
+  n += Object.keys(readJson(FOLDER_PW_FILE, {})).length + Object.keys(readJson(SESSION_PW_FILE, {})).length;
+  const s = localSettingsRaw();
+  return !!(n || s.sharedTeamPassEnc || Object.values(s.servers || {}).some(c => c && c.passwordEnc));
+}
+function masterStatus() {
+  const t = Number(localSettings().masterTimeout);
+  return { configured: vault.configured, unlocked: vault.unlocked, locked: vault.locked, stored: hasStored(),
+    timeout: Number.isFinite(t) && t >= 1 ? Math.min(3600, Math.round(t)) : DEFAULT_SETTINGS.masterTimeout };
+}
+/** Netzwerk-Konfiguration mit dem neuen Zustand (gesperrt/entsperrt) neu starten; zuerst zählt der lokale Cache */
+function restartShared() {
+  const ls = localSettings();
+  if (!shared || !ls.sharedDir) return;
+  const pass = teamPass(ls);
+  const p = shared.start(ls.sharedDir, pass, { secretsLocked: vault.locked });
+  view.secrets = null;
+  try { mirrorTeamSecrets(); } catch (_) {}
+  p.then(() => shared.serial(async () => {
+    const F = await shared.readFile();
+    if (F && !shared.pending && shared.passphrase === pass) shared.adopt(F);
+  })).catch(() => {}).then(() => { onSharedChanged(); reloadWindow(); });
+}
+function afterUnlock() {
+  sealStored();
+  restartShared();
+  if (!asking) reloadWindow(); // sonst meldet sich der Speichervorgang, der gefragt hat
+}
+const wrongMaster = { ok: false, error: 'Das Masterpasswort ist falsch.' };
+async function masterSetup(pw) { await vault.setup(pw); if (active()) shared.saveCache(); afterUnlock(); return { ok: true }; }
+async function masterUnlock(pw) {
+  if (vault.unlocked) return { ok: true };
+  if (!(await vault.unlock(pw))) return wrongMaster;
+  afterUnlock();
+  return { ok: true };
+}
+async function masterChange(oldPw, newPw) { return (await vault.change(oldPw, newPw)) ? { ok: true } : wrongMaster; }
+async function masterLock() {
+  if (!vault.unlocked) return { ok: true };
+  if (active()) await shared.serial(async () => { shared.saveCache(); });
+  vault.lock();
+  restartShared();
+  reloadWindow();
+  return { ok: true };
+}
+/** Masterpasswort vergessen: alle damit verschlüsselten Passwörter löschen */
+async function masterReset() {
+  vault.remove();
+  rewriteStored((v) => (isSealed(v) ? null : undefined));
+  if (active()) { shared.secretsLocked = true; shared.rawSecrets = {}; shared.saveCache(); }
+  restartShared();
+  reloadWindow();
+  return { ok: true };
+}
+const setMasterPrompt = (fn) => { masterPrompt = fn; };
+/** Passwort eines Servers (TFTP/FTP/HTTP/SFTP) lesen bzw. für die Einstellungen verschlüsseln (undefined = nicht gespeichert) */
+async function openServerPassword(value) {
+  if (vault.locked) { const m = await needMaster('use'); if (m.asked) reloadWindow(); }
+  try { return decLocal(value); } catch (_) { return ''; }
+}
+async function sealServerPassword(password, savedValue) {
+  if (!vault.unlocked && savedValue) { try { if (decLocal(savedValue) === password) return savedValue; } catch (_) {} }
+  const m = await needMaster('save');
+  if (m.asked) setTimeout(reloadWindow, 300); // erst nach dem Speichern der Einstellungen
+  return m.ok ? vault.seal(password) : undefined;
 }
 
 async function sharedStatus() {
@@ -579,6 +755,7 @@ async function setBackupKeep(n) {
 
 async function sharedEnable({ dir: d, mode = 'merge', allSettings = false, teamPass: tp = '', backupKeep }) {
   if (!d) throw new Error('Kein Ordner gewählt');
+  if (tp) await requireMaster();
   if (active()) await sharedDisable();
   const ls = localSettings();
   const sessions = localGetSessions();
@@ -596,6 +773,14 @@ async function sharedEnable({ dir: d, mode = 'merge', allSettings = false, teamP
   return sharedStatus();
 }
 
+/** Eigene Farbschemas: Einträge aus extra ergänzen, gleiche (id) ersetzen */
+function mergeThemes(list, extra) {
+  const ok = (l) => (Array.isArray(l) ? l : []).filter(t => t && typeof t === 'object' && t.id);
+  const add = new Map(ok(extra).map(t => [t.id, t]));
+  const out = ok(list).map(t => { const n = add.get(t.id) || t; add.delete(t.id); return n; });
+  return [...out, ...add.values()];
+}
+
 async function afterOptionChange(allSettings, ls) {
   if (allSettings) { // fehlende allgemeine Einstellungen einmalig hochladen
     const sh = shared.local.settings || {};
@@ -610,18 +795,27 @@ async function afterOptionChange(allSettings, ls) {
 async function sharedUpdate({ allSettings, teamPass: tp, backupKeep } = {}) {
   if (!active()) throw new Error('Netzwerk-Konfiguration ist nicht aktiv');
   const raw = localSettingsRaw();
+  if (tp && (await requireMaster()).asked) Object.assign(raw, localSettingsRaw());
   const before = localSettings();
   if (allSettings !== undefined) raw.sharedAllSettings = !!allSettings;
   if (tp !== undefined) {
     if (tp) raw.sharedTeamPassEnc = encLocal(tp); else delete raw.sharedTeamPassEnc;
     shared.passphrase = tp || '';
+    shared.secretsLocked = false; shared.rawSecrets = {};
     await shared.serial(async () => { // Datei mit neuer Passphrase neu lesen
       const F = await shared.readFile();
       if (F && !shared.pending) shared.adopt(F);
     });
   }
   writeJson('settings.json', raw);
-  await afterOptionChange(!!raw.sharedAllSettings && !before.sharedAllSettings, before);
+  const nowAll = !!raw.sharedAllSettings && !before.sharedAllSettings;
+  // eigene Farbschemas dieses Rechners in die gemeinsamen aufnehmen, sonst wären sie ab jetzt verdeckt
+  const sharedThemes = (shared.local.settings || {}).customThemes;
+  if (nowAll && sharedThemes && before.customThemes) {
+    const customThemes = clone(mergeThemes(before.customThemes, sharedThemes));
+    if (!eq(customThemes, sharedThemes)) await shared.commit({ ...shared.local, settings: { ...shared.local.settings, customThemes } });
+  }
+  await afterOptionChange(nowAll, before);
   await setBackupKeep(backupKeep);
   notifyFn('changed', { silent: true });
   return sharedStatus();
@@ -630,6 +824,7 @@ async function sharedUpdate({ allSettings, teamPass: tp, backupKeep } = {}) {
 /** Trennen: aktueller gemeinsamer Stand wird als lokale Konfiguration übernommen. */
 async function sharedDisable() {
   if (!active()) return sharedStatus();
+  if (localSettingsRaw().sharedTeamPassEnc && vault.locked) await requireMaster(); // sonst gingen Passwörter verloren, die nur im Netzordner stehen
   try { mirrorTeamSecrets(); } catch (_) {} // Ordner- und Makro-Passwörter aus dem Netzordner bleiben lokal erhalten
   const sess = getSessions();
   const eff = getSettings();
@@ -648,7 +843,8 @@ async function sharedDisable() {
 async function sharedSyncNow() { if (active()) { shared.lastRead = 0; await shared.poll(); } return sharedStatus(); }
 
 module.exports = {
-  getSessions, saveSessions, getSettings, saveSettings, deleteSessionFolder,
+  getSessions, saveSessions, getSettings, saveSettings, mergeThemes, deleteSessionFolder,
   initShared, versionInfo, appVersion, captureStartMeta, sharedStatus, sharedProbe, sharedEnable, sharedUpdate, sharedDisable, sharedSyncNow,
+  masterStatus, masterSetup, masterUnlock, masterChange, masterLock, masterReset, setMasterPrompt, needMaster, openServerPassword, sealServerPassword,
   ALWAYS_SHARED, LOCAL_ONLY, encLocal, decLocal, getFolderPasswords, saveFolderPasswords, getSessionPasswords, saveSessionPasswords
 };

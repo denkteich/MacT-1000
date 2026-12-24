@@ -33,3 +33,48 @@ const THEMES = {
 THEMES.hellmut = { ...THEMES.light, name: 'Hellmut Bier' };
 /** Themes mit heller Oberfläche */
 const LIGHT_THEMES = new Set(['light', 'hellmut']);
+
+/* ---------- Eigene Farbschemas (Einstellung customThemes, bearbeitet in theme-editor.js) ---------- */
+const BUILTIN_THEMES = Object.keys(THEMES);
+const THEME_BASE_COLORS = ['background', 'foreground', 'cursor', 'cursorAccent', 'selectionBackground'];
+const THEME_ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
+const themeBright = (c) => 'bright' + c[0].toUpperCase() + c.slice(1);
+const THEME_COLORS = [...THEME_BASE_COLORS, ...THEME_ANSI, ...THEME_ANSI.map(themeBright)];
+
+/** Farbeingabe („abc“, „#AABBCC“) → „#aabbcc“, sonst '' */
+function normColor(v) {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(v ?? '').trim());
+  if (!m) return '';
+  const x = m[1].toLowerCase();
+  return '#' + (x.length === 3 ? [...x].map(c => c + c).join('') : x);
+}
+/** Relative Helligkeit nach WCAG (0 = schwarz, 1 = weiß) */
+function colorLuminance(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function colorContrast(a, b) {
+  const [x, y] = [colorLuminance(a), colorLuminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+const themeIsLight = (t) => (t.ui === 'light' || t.ui === 'dark' ? t.ui === 'light' : colorLuminance(t.background) > 0.4);
+
+/** Eintrag aus den Einstellungen prüfen (kann aus Import oder Netzordner stammen); null = unbrauchbar */
+function cleanTheme(t) {
+  if (!t || typeof t !== 'object' || !/^custom-[a-z0-9]+$/i.test(t.id)) return null;
+  const out = { id: t.id, name: String(t.name ?? '').trim().slice(0, 60) || t.id, ui: ['light', 'dark'].includes(t.ui) ? t.ui : 'auto' };
+  for (const k of THEME_COLORS) out[k] = normColor(t[k]) || THEMES.standard[k];
+  return out;
+}
+const cleanThemes = (list) => (Array.isArray(list) ? list : []).map(cleanTheme).filter(Boolean);
+
+/** Eigene Schemas neben den eingebauten verfügbar machen */
+function syncCustomThemes(list) {
+  for (const k of Object.keys(THEMES)) if (!BUILTIN_THEMES.includes(k)) { delete THEMES[k]; LIGHT_THEMES.delete(k); }
+  for (const t of cleanThemes(list)) {
+    THEMES[t.id] = t;
+    if (themeIsLight(t)) LIGHT_THEMES.add(t.id);
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = { THEMES, LIGHT_THEMES, BUILTIN_THEMES, THEME_COLORS, normColor, colorContrast, themeIsLight, cleanTheme, cleanThemes, syncCustomThemes };

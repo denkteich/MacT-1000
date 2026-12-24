@@ -25,6 +25,16 @@ contextBridge.exposeInMainWorld('api', {
   saveSessionPasswords: (m) => ipcRenderer.invoke('store:saveSessionPasswords', m),
   getSettings: () => ipcRenderer.invoke('store:getSettings'),
   saveSettings: (s, patch) => ipcRenderer.invoke('store:saveSettings', s, patch),
+  master: {
+    status: () => ipcRenderer.invoke('master:status'),
+    setup: (pw) => ipcRenderer.invoke('master:setup', pw),
+    unlock: (pw) => ipcRenderer.invoke('master:unlock', pw),
+    change: (oldPw, newPw) => ipcRenderer.invoke('master:change', oldPw, newPw),
+    lock: () => ipcRenderer.invoke('master:lock'),
+    reset: () => ipcRenderer.invoke('master:reset'),
+    onAsk: (cb) => ipcRenderer.on('master:ask', (_e, p) => cb(p)),
+    answer: (reqId) => ipcRenderer.send('master:answer', reqId)
+  },
   shared: {
     status: () => ipcRenderer.invoke('shared:status'),
     probe: (d) => ipcRenderer.invoke('shared:probe', d),

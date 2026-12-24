@@ -76,7 +76,8 @@ async function sessionExportDialog(kind = 'export') {
           localStorage.setItem('collapsedFolders', JSON.stringify([...S.collapsed]));
           renderSidebar();
           checkSaveResult({ ok: !r.pending, pending: r.pending });
-          toast(tx(`${r.count} Sitzungen importiert.`));
+          if (r.passwordsSkipped) toast('Sitzungen ohne Passwörter importiert. Zum Speichern der Passwörter wird das Masterpasswort benötigt.', 6000);
+          else toast(tx(`${r.count} Sitzungen importiert.`));
         } catch (_) { toast('Import konnte nicht gespeichert werden.'); return false; }
         finally { busy = false; updateButton(); }
       } }
