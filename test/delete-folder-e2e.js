@@ -11,7 +11,7 @@ const session = (id, folder) => ({ id, name: id, folder, type: 'ssh', host: 'tes
 const records = [session('direct', 'Lab'), session('nested', 'Lab/Deep/Nested'), session('keep', 'Lab2'), session('other', 'Move/Child')];
 const folderPaths = ['Lab', 'Lab/Deep', 'Lab/Deep/Empty', 'Lab2', 'Move', 'Move/Child'];
 write('sessions', records);
-write('settings', { sessionFolders: folderPaths });
+write('settings', { sessionFolders: folderPaths, masterTimeout: 1 }); // Masterpasswort-Hinweis beim Start läuft ab
 const passwords = { Lab: 'raw:b25l', 'Lab/Deep': 'locked-format', Lab2: 'raw:dHdv' };
 write('folder-passwords', passwords);
 app.setPath('userData', ud);
@@ -81,15 +81,19 @@ app.on('browser-window-created', (_event, win) => {
       write('sessions', [sharedEntry('drop', 'Lab/Deep'), sharedEntry('stay', 'Lab2')]);
       write('settings', { sessionFolders: ['Lab', 'Lab/Deep', 'Lab/Empty', 'Lab2'] });
       write('folder-passwords', passwords);
+      await store.masterSetup('Master-Test-1'); // Team-Passphrase nur mit Masterpasswort
       await store.sharedEnable({ dir: share, teamPass });
       const sharedConfig = () => JSON.parse(fs.readFileSync(path.join(share, FILE), 'utf8'));
-      assert.deepEqual(decryptSecrets(sharedConfig().secrets, teamPass), { drop: 'drop-password', stay: 'stay-password' });
+      // ab 1.9.20 stehen auch die Standard-Passwörter der Ordner im Passwortfach („Lab/Deep“ ist nicht entschlüsselbar und bleibt lokal)
+      assert.deepEqual(decryptSecrets(sharedConfig().secrets, teamPass), { drop: 'drop-password', stay: 'stay-password', 'folder:Lab': 'one', 'folder:Lab2': 'two' });
       const result = await store.deleteSessionFolder('Lab', ['drop'], ['Lab', 'Lab/Deep', 'Lab/Empty']);
       assert.equal(result.ok, true, result.error);
       assert.equal(result.folderStillExists, false);
       assert.deepEqual(sharedConfig().sessions.map(s => s.id), ['stay']);
       assert.deepEqual(sharedConfig().settings.sessionFolders, ['Lab2']);
-      assert.deepEqual(decryptSecrets(sharedConfig().secrets, teamPass), { stay: 'stay-password' });
+      const { '~deleted': tomb, ...left } = decryptSecrets(sharedConfig().secrets, teamPass);
+      assert.deepEqual(left, { stay: 'stay-password', 'folder:Lab2': 'two' });
+      assert.deepEqual(Object.keys(tomb), ['folder:Lab'], 'Löschvermerk für das Ordner-Passwort');
       assert.deepEqual(Object.keys(read('passwords')), ['stay']);
       assert.ok(fs.readdirSync(path.join(share, BACKUP_DIR)).length);
       console.log('PASS folder menu, cancel, open tab, both delete modes, and shared-store deletion');

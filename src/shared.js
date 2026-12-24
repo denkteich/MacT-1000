@@ -82,6 +82,8 @@ class SharedConfig {
     this.pollMs = pollMs;
     this.dir = '';
     this.passphrase = '';
+    this.secretsLocked = false; // Masterpasswort fehlt: Passwörter im Cache bleiben unverändert verschlüsselt liegen
+    this.rawSecrets = {};
     this.local = EMPTY();      // aktueller (wirksamer) Stand dieses Rechners
     this.fileState = EMPTY();  // zuletzt mit der Datei abgeglichener Stand (Basis für den Merge)
     this.fileRev = 0;
@@ -111,8 +113,13 @@ class SharedConfig {
 
   // ---------- lokaler Cache (damit es auch ohne Netzlaufwerk weitergeht) ----------
   cachePath() { return path.join(this.localDir, 'shared-cache.json'); }
-  packState(s) { const { secrets, ...rest } = s; return { ...rest, secretsEnc: secrets ? this.encLocal(JSON.stringify(secrets)) : null }; }
-  unpackState(s) {
+  packState(s, name) {
+    const { secrets, ...rest } = s;
+    if (this.secretsLocked) return { ...rest, secretsEnc: this.rawSecrets[name] || null };
+    return { ...rest, secretsEnc: secrets ? this.encLocal(JSON.stringify(secrets)) : null };
+  }
+  unpackState(s, name) {
+    if (this.secretsLocked) { this.rawSecrets[name] = (s && s.secretsEnc) || null; return normState({ ...(s || {}), secrets: null }); }
     let secrets = {};
     if (s && s.secretsEnc) { try { secrets = JSON.parse(this.decLocal(s.secretsEnc)); } catch (_) { secrets = {}; } }
     else if (s && s.secretsEnc === null) secrets = null;
@@ -121,7 +128,7 @@ class SharedConfig {
   saveCache() {
     try {
       const data = { dir: this.dir, fileRev: this.fileRev, fileMeta: this.fileMeta, pending: this.pending,
-        local: this.packState(this.local), fileState: this.packState(this.fileState), opaqueSecrets: this.opaqueSecrets };
+        local: this.packState(this.local, 'local'), fileState: this.packState(this.fileState, 'fileState'), opaqueSecrets: this.opaqueSecrets };
       const p = this.cachePath();
       const tmp = `${p}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
@@ -132,11 +139,13 @@ class SharedConfig {
     try {
       const c = JSON.parse(fs.readFileSync(this.cachePath(), 'utf8'));
       if (!c || c.dir !== dir) return false;
-      this.local = this.unpackState(c.local);
-      this.fileState = this.unpackState(c.fileState);
+      this.local = this.unpackState(c.local, 'local');
+      this.fileState = this.unpackState(c.fileState, 'fileState');
       this.fileRev = c.fileRev || 0;
       this.fileMeta = { ...this.fileMeta, ...(c.fileMeta || {}) };
       this.pending = !!c.pending;
+      // Passwort-Änderungen, die vor dem Sperren nicht mehr auf das Netzlaufwerk kamen
+      if (this.local.secrets && this.fileState.secrets && !eq(this.local.secrets, this.fileState.secrets)) this.pending = true;
       this.opaqueSecrets = c.opaqueSecrets || null;
       return true;
     } catch (_) { return false; }
@@ -366,9 +375,10 @@ class SharedConfig {
     } finally { this.polling = false; }
   }
 
-  start(dir, passphrase = '') {
+  start(dir, passphrase = '', { secretsLocked = false } = {}) {
     this.stop();
     this.dir = dir; this.passphrase = passphrase || '';
+    this.secretsLocked = !!secretsLocked; this.rawSecrets = {};
     if (!this.loadCache(dir)) { this.local = EMPTY(); this.fileState = EMPTY(); this.fileRev = 0; this.pending = false; }
     this.lastStat = ''; this.lastRead = 0;
     this.timer = setInterval(() => this.poll(), this.pollMs);
@@ -396,6 +406,7 @@ class SharedConfig {
    * Aktivieren. mode: 'use' (Datei übernehmen) | 'merge' (zusammenführen) | 'upload' (lokalen Stand hochladen/ersetzen)
    */
   async enable(dir, mode, localState, passphrase = '') {
+    this.secretsLocked = false; this.rawSecrets = {};
     this.stop();
     this.dir = dir; this.passphrase = passphrase || '';
     this.lastStat = ''; this.lastRead = 0;
@@ -431,7 +442,7 @@ class SharedConfig {
     return {
       enabled: this.enabled, dir: this.dir, file: this.enabled ? this.file : '', online: this.online, pending: this.pending,
       error: this.error, rev: this.fileRev, updatedBy: this.fileMeta.updatedBy, updatedAt: this.fileMeta.updatedAt,
-      host: this.host, teamSecrets: this.teamSecrets, secretsState: this.secretsState,
+      host: this.host, teamSecrets: this.teamSecrets, secretsState: this.secretsState, secretsLocked: this.secretsLocked,
       writtenWith: this.fileMeta.appVersion || '', newestAppVersion: this.fileMeta.newestAppVersion || '', appVersion: this.appVersion,
       newer: isNewer(this.fileMeta.newestAppVersion, this.appVersion),
       sessions: this.local.sessions.length

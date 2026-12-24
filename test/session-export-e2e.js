@@ -58,6 +58,7 @@ app.on('browser-window-created', (_event, win) => {
     const apply = 'document.querySelectorAll(".modal-foot button")[2]';
     try {
       await wait(`typeof S !== 'undefined' && S.tabs.length`);
+      await js(`api.master.setup('Master-Test-1')`);
       const menu = Menu.getApplicationMenu();
       const menuItem = menu.getMenuItemById('importSessionExport');
       assert.ok(menuItem, 'Import item is present in the actual application menu');
@@ -129,7 +130,8 @@ app.on('browser-window-created', (_event, win) => {
       const saved = JSON.parse(raw).find(s => s.name === 'Encrypted');
       assert.equal(raw.includes(secret), false);
       assert.equal(typeof saved.password, 'undefined');
-      assert.equal(safeStorage.decryptString(Buffer.from(saved.passwordEnc, 'base64')), secret);
+      assert.ok(saved.passwordEnc.startsWith('mp1:'));
+      assert.equal((await js(`api.getSessions()`)).find(s => s.id === saved.id).password, secret);
       console.log('PASS session export dialog: preview, import, visible folder, duplicate handling and encrypted save');
       clearTimeout(timer);
       app.exit(0);

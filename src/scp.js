@@ -21,8 +21,26 @@ const getPty = () => (pty || (pty = require('node-pty')));
 
 const PERSIST = 600; // Sekunden, die eine vom Datei-Browser geöffnete Verbindung ohne Nutzung bestehen bleibt
 
+// Unix-Sockets erlauben unter macOS nur 103 Zeichen Pfad. ssh braucht im Ordner bis zu 71: „/“, %C (40), „-“ + Profil (13)
+// und beim Anlegen vorübergehend 17 weitere. Bei langem Benutzernamen liegt der Ordner deshalb unter /tmp.
+const SOCKET_MAX = 103;
+const SOCKET_NAME = 1 + 40 + 13 + 17;
+const fits = (d) => Buffer.byteLength(d) + SOCKET_NAME <= SOCKET_MAX;
+let privateTmp = null;
+function shortControlDir() {
+  const uid = process.getuid();
+  const d = `/tmp/mact1000-${uid}`;
+  try {
+    try { fs.mkdirSync(d, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    const st = fs.lstatSync(d); // /tmp ist für alle beschreibbar: nur ein eigener, echter Ordner zählt
+    if (st.isDirectory() && st.uid === uid) { fs.chmodSync(d, 0o700); return d; }
+  } catch (_) {}
+  if (!privateTmp || !fs.existsSync(privateTmp)) privateTmp = fs.mkdtempSync('/tmp/mact-');
+  return privateTmp;
+}
 function controlDir() {
   const d = path.join(os.homedir(), '.mact1000', 'cm');
+  if (!fits(d) && process.platform !== 'win32') return shortControlDir();
   fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(d, 0o700); } catch (_) {}
   return d;

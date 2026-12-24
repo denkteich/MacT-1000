@@ -11,9 +11,7 @@
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
-const https = require('https');
-const http = require('http');
-const crypto = require('crypto');
+const netGet = require('./net-get'); // Chromium-Netzwerk-Stack: Zertifikate und Proxy des Systems
 const { URL } = require('url');
 const { EventEmitter } = require('events');
 const { execFile, spawn } = require('child_process');
@@ -186,38 +184,19 @@ class Updater extends EventEmitter {
   }
 
   download(asset, file) {
-    return new Promise((resolve, reject) => {
-      const hash = crypto.createHash('sha256');
-      let bytes = 0, last = 0;
-      const get = (url, redirects) => {
-        const u = new URL(url);
-        if (!this.o.allowAnyHost && !(u.protocol === 'https:' && /(^|\.)github\.com$|(^|\.)githubusercontent\.com$/.test(u.hostname))) return reject(new Error('Download nur von GitHub erlaubt: ' + u.hostname));
-        const req = (u.protocol === 'http:' ? http : https).get(u, { headers: { 'User-Agent': `MacT-1000/${this.o.current}`, Accept: 'application/octet-stream' }, timeout: 30000 }, (res) => {
-          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-            res.resume();
-            if (redirects <= 0) return reject(new Error('Zu viele Weiterleitungen'));
-            return get(new URL(res.headers.location, u).toString(), redirects - 1);
-          }
-          if (res.statusCode !== 200) { res.resume(); return reject(new Error(res.statusCode === 404 ? 'Paket auf GitHub nicht gefunden (404)' : `Download fehlgeschlagen (HTTP ${res.statusCode})`)); }
-          const total = Number(res.headers['content-length']) || asset.size || 0;
-          if (total) this.set({ total });
-          const out = fs.createWriteStream(file);
-          res.on('data', (c) => {
-            hash.update(c); bytes += c.length;
-            const now = Date.now();
-            if (now - last > 200) { last = now; this.set({ bytes }); }
-          });
-          res.on('error', reject);
-          out.on('error', reject);
-          out.on('finish', () => { this.set({ bytes }); resolve(hash.digest('hex')); });
-          res.on('aborted', () => reject(new Error('Verbindung abgebrochen')));
-          res.pipe(out);
-        });
-        req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung beim Download')));
-        req.on('error', (e) => reject(this.cancelled ? new Error('abgebrochen') : e));
-        this.req = req;
-      };
-      get(asset.url, 6);
+    let bytes = 0, last = 0;
+    const dl = netGet.download(asset.url, file, {
+      headers: { 'User-Agent': `MacT-1000/${this.o.current}`, Accept: 'application/octet-stream' },
+      timeout: 30000, maxRedirects: 6,
+      // nur von GitHub laden – auch nach jeder Weiterleitung geprüft
+      allowUrl: (u) => (this.o.allowAnyHost || (u.protocol === 'https:' && /(^|\.)github\.com$|(^|\.)githubusercontent\.com$/.test(u.hostname))) ? null : 'Download nur von GitHub erlaubt: ' + u.hostname,
+      onTotal: (total) => this.set({ total }),
+      onProgress: (b) => { bytes = b; const now = Date.now(); if (now - last > 200) { last = now; this.set({ bytes }); } }
+    });
+    this.req = { destroy: (e) => dl.abort(e) };
+    return dl.promise.then((hex) => { this.set({ bytes }); return hex; }, (e) => {
+      if (this.cancelled) throw new Error('abgebrochen');
+      throw new Error(netGet.friendlyError(e));
     });
   }
 

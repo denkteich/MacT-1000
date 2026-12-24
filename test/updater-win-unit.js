@@ -39,20 +39,17 @@ const { Updater, pickAsset } = require('../src/updater-win');
   assert.strictEqual(st.digestChecked, true);
   assert.ok(fs.readFileSync(st.staged).equals(good));
 
-  // 2. Installation: Hilfsskript mit stillem Installer, Neustart gewünscht
-  st = u.install({ relaunch: true, pid: 4242 });
+  // 2. Installation: Installer direkt, still, losgelöst; mit Neustart --force-run
+  st = u.install({ relaunch: true });
   assert.strictEqual(st.phase, 'installing');
-  const a = spawned[0].args;
-  assert.ok(/powershell\.exe$/i.test(spawned[0].cmd));
-  assert.deepStrictEqual(a.slice(a.indexOf('-AppPid'), a.indexOf('-AppPid') + 2), ['-AppPid', '4242']);
-  assert.strictEqual(a[a.indexOf('-Setup') + 1], st.staged);
-  assert.strictEqual(a[a.indexOf('-Relaunch') + 1], '1');
+  assert.strictEqual(spawned[0].cmd, st.staged);
+  assert.deepStrictEqual(spawned[0].args, ['/S', '--updated', '--force-run']);
   assert.ok(spawned[0].opts.detached);
-  const ps1 = fs.readFileSync(path.join(tmp, 'updates', 'run.ps1'), 'utf8');
-  assert.ok(ps1.includes("'/S', '--updated'") && ps1.includes('--force-run'));
+  assert.ok(!fs.existsSync(path.join(tmp, 'updates', 'run.ps1')), 'kein PowerShell-Skript mehr');
+  assert.ok(/starte .*setup\.exe \/S --updated --force-run/.test(fs.readFileSync(path.join(tmp, 'updates', 'install.log'), 'utf8')));
   // beim Beenden ohne Neustart
-  u.state.phase = 'ready'; u.install({ relaunch: false, pid: 1 });
-  assert.strictEqual(spawned[1].args[spawned[1].args.indexOf('-Relaunch') + 1], '0');
+  u.state.phase = 'ready'; u.install({ relaunch: false });
+  assert.deepStrictEqual(spawned[1].args, ['/S', '--updated']);
 
   // 3. Nach dem Neustart mit neuer Version: Erfolg, Installer aufgeräumt
   const r = await mk('1.9.10').takeResult();
