@@ -10,7 +10,7 @@ const WIN_KB = {
   '⇧⌘I': 'Strg+Umschalt+I', '⇧⌘V': 'Strg+Umschalt+M', '⌘,': 'Strg+,', '⇧⌘F': 'Strg+Umschalt+D', '⇧⌘↩': 'Strg+Umschalt+X',
   '⌘W': 'Strg+Umschalt+W', '⇧⌘W': 'Strg+Umschalt+Q', '⌘F': 'Strg+Umschalt+F', '⇧⌘A': 'Alt+Umschalt+A', '⌘R': 'Strg+Umschalt+R',
   '⇧⌘R': 'Alt+Umschalt+R', '⇧⌘M': 'Alt+Umschalt+M', '⌘.': 'Strg+.', '⌥⌘D': 'Alt+Umschalt+D', '⌥⇧⌘D': 'Alt+Umschalt+T',
-  '⌥⌘T': 'Alt+Umschalt+S', '⌘→': 'Alt+Umschalt+→', '⌘←': 'Alt+Umschalt+←', '⌘-': 'Strg+-', '⌘+': 'Strg++', '⌘0': 'Strg+0',
+  '⌥⌘T': 'Alt+Umschalt+S', '⌥⌘F': 'Alt+Umschalt+F', '⌘→': 'Alt+Umschalt+→', '⌘←': 'Alt+Umschalt+←', '⌘-': 'Strg+-', '⌘+': 'Strg++', '⌘0': 'Strg+0',
   '⌘B': 'Strg+Umschalt+B', '⌘L': 'Strg+Umschalt+L', '⌘A': 'Strg+Umschalt+A', '⇧↩': 'Umschalt+Enter', '⌘↩': 'Strg+Enter',
   '⌘C': 'Strg+Umschalt+C', '⌘V': 'Strg+Umschalt+V', '⇧⌘]': 'Strg+Bild↓', '⇧⌘[': 'Strg+Bild↑', '⌘]': 'Strg+Umschalt+N', '⌘[': 'Strg+Umschalt+P',
   '⌘1': 'Alt+1', '⌘9': 'Alt+9', '⌥⌘=': 'Strg+Umschalt+G', '⇧⌘E': '', '⌘-Klick': 'Strg+Klick'

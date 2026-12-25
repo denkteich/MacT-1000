@@ -186,7 +186,7 @@ class Pane {
       }
       if (e.ctrlKey && e.shiftKey && !e.altKey && (/^[a-z]$/i.test(k) || k === 'Tab' || k === 'Enter')) return false; // Strg+Umschalt+… → Menü
       if (e.altKey && !e.ctrlKey && e.shiftKey && (k === 'ArrowRight' || k === 'ArrowLeft')) { e.preventDefault(); cyclePaneGlobal(k === 'ArrowRight' ? 1 : -1); return false; }
-      if (e.altKey && !e.ctrlKey && ((e.shiftKey && /^[abdmrst]$/i.test(k)) || (!e.shiftKey && /^[1-9]$/.test(k)))) return false;
+      if (e.altKey && !e.ctrlKey && ((e.shiftKey && /^[abdfmrst]$/i.test(k)) || (!e.shiftKey && /^[1-9]$/.test(k)))) return false;
       return true;
     }
     if (e.metaKey) {
@@ -1605,6 +1605,16 @@ function selectSessionSearchResult(row) {
   $('#side-search-create kbd').hidden = !!row;
 }
 
+/** Suchfeld der Session-Liste fokussieren; Seitenleiste und Reiter „Sessions“ bei Bedarf einblenden */
+async function focusSessionSearch() {
+  if ($('.modal-backdrop')) return;
+  if (S.settings.sidebarVisible === false) await saveSettings({ sidebarVisible: true });
+  setSideTab('sessions');
+  const input = $('#side-filter');
+  input.focus();
+  input.select();
+}
+
 function sessionSearchKey(e) {
   if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || $('.modal-backdrop') || !e.currentTarget.value.trim()) return;
   const key = e.key;
@@ -1944,6 +1954,7 @@ const COMMANDS = {
   newTab: () => createTab({ type: 'local' }),
   newSession: () => newSessionDialog(),
   quickConnect: () => { const i = $('#quick-input'); i.focus(); i.select(); },
+  searchSessions: () => focusSessionSearch(),
   closePane: () => { if ($('.modal-backdrop')) return; requestClosePane(); },
   closeTab: () => { if ($('.modal-backdrop')) return; requestCloseTab(); },
   nextPaneGlobal: () => cyclePaneGlobal(1),

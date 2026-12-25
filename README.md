@@ -23,8 +23,8 @@ Die Oberfläche gibt es auf **Deutsch** und **Englisch** – Menüs, Dialoge, Hi
 ## Installation unter macOS
 
 1. Passende ZIP-Datei entpacken:
-   - `MacT-1000-1.9.24-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.24-x64-mac.zip` – Intel-Macs
+   - `MacT-1000-1.9.26-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.26-x64-mac.zip` – Intel-Macs
 2. `MacT-1000.app` nach `/Programme` ziehen.
 3. Die App ist ad-hoc signiert, aber nicht von Apple notarisiert. Beim ersten Start daher einmalig im Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64 Bit). Zwei Varianten:
 
 | | Installierbar (Setup) | Portable |
 |---|---|---|
-| Datei | `MacT-1000-1.9.24-setup.exe` | `MacT-1000-1.9.24-portable.exe` |
+| Datei | `MacT-1000-1.9.26-setup.exe` | `MacT-1000-1.9.26-portable.exe` |
 | Installation | Assistent (Deutsch/Englisch); Standardordner `%LOCALAPPDATA%\Programs\MacT-1000`, Ordner wählbar; Startmenü- und Desktop-Verknüpfung | keine – EXE an einen beliebigen Ort kopieren (z. B. `C:\Tools`, USB-Stick) und starten |
 | Administratorrechte | nicht nötig (Installation nur für das eigene Benutzerkonto) | nicht nötig |
 | `mact1000://`-Links | werden bei der Installation eingerichtet (frühere `wint1000://`-Links ebenfalls) | im Fenster „Aufruf von außen“ → „Links für diese EXE einrichten“ |
@@ -636,6 +636,7 @@ Unter Windows bleibt Strg+Buchstabe für die Shell frei (Strg+C, Strg+D, Strg+R 
 | Kopieren / Einfügen | ⌘C / ⌘V | Strg+Umschalt+C / Strg+Umschalt+V |
 | Alles markieren | ⌘A | Strg+Umschalt+A |
 | Suchen | ⌘F | Strg+Umschalt+F |
+| Sessions suchen (Suchfeld in der Seitenleiste) | ⌥⌘F | Alt+Umschalt+F |
 | Terminal leeren | ⌘L | Strg+Umschalt+L |
 | Pane / Tab schließen | ⌘W / ⇧⌘W | Strg+Umschalt+W / Strg+Umschalt+Q |
 | Seitenleiste ein/aus | ⌘B | Strg+Umschalt+B |
@@ -655,6 +656,8 @@ Unter Windows bleibt Strg+Buchstabe für die Shell frei (Strg+C, Strg+D, Strg+R 
 Beendete Sessions lassen sich mit ⌘R bzw. Strg+Umschalt+R neu verbinden (Enter löst bewusst nichts aus, damit kein versehentlicher Neuaufbau passiert). Ist die Verbindung im aktiven Pane noch aktiv, öffnet dasselbe Kürzel die Verbindung zusätzlich in einem neuen Tab direkt rechts daneben (lokale Shells im aktuellen Verzeichnis); als geteiltes Pane geht das mit ⌥⌘D bzw. Alt+Umschalt+D.
 
 ### Ordner in der Session-Liste
+
+**⌥⌘F** bzw. **Alt+Umschalt+F** (ab 1.9.26, auch über „Bearbeiten → Sessions suchen…“) setzt den Cursor ins Suchfeld über der Session-Liste. Ist die Seitenleiste ausgeblendet oder zeigt sie „Dateien (SCP)“ oder „Server“, wechselt MacT-1000 zur Session-Liste. Vorhandener Suchtext wird markiert, sodass du ihn gleich überschreiben kannst.
 
 Mit **↑** und **↓** im Suchfeld wählst du einen Treffer aus. **Enter** öffnet ihn in einem neuen Tab, wie ein Doppelklick. **Esc** hebt die Auswahl auf, ohne den Suchtext zu löschen. Unter den Ergebnissen steht **Neue Session erstellen…**, auch wenn nichts gefunden wurde. Ein Klick darauf oder **Enter** ohne ausgewählten Treffer öffnet den Editor. Ein Hostname oder eine IP-Adresse wird als Host vorgeschlagen, anderer Suchtext als Name.
 

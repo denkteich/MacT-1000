@@ -23,8 +23,8 @@ The user interface is available in **English** and **German** – menus, dialogs
 ## Installation on macOS
 
 1. Unzip the matching ZIP file:
-   - `MacT-1000-1.9.24-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
-   - `MacT-1000-1.9.24-x64-mac.zip` – Intel Macs
+   - `MacT-1000-1.9.26-arm64-mac.zip` – Apple Silicon (M1/M2/M3/M4)
+   - `MacT-1000-1.9.26-x64-mac.zip` – Intel Macs
 2. Drag `MacT-1000.app` to `/Applications`.
 3. The app is ad-hoc signed but not notarized by Apple. Before the first start, run once in Terminal:
    ```bash
@@ -42,7 +42,7 @@ Windows 10/11 (64-bit). Two variants:
 
 | | Installable (setup) | Portable |
 |---|---|---|
-| File | `MacT-1000-1.9.24-setup.exe` | `MacT-1000-1.9.24-portable.exe` |
+| File | `MacT-1000-1.9.26-setup.exe` | `MacT-1000-1.9.26-portable.exe` |
 | Installation | Wizard (English/German); default folder `%LOCALAPPDATA%\Programs\MacT-1000`, folder selectable; Start menu and desktop shortcut | none – copy the EXE anywhere (e.g. `C:\Tools`, USB stick) and start it |
 | Administrator rights | not required (installs for the current user only) | not required |
 | `mact1000://` links | registered during installation (former `wint1000://` links as well) | in the "External calls" window → "Set up links for this EXE" |
@@ -636,6 +636,7 @@ On Windows, Ctrl+letter stays free for the shell (Ctrl+C, Ctrl+D, Ctrl+R …); p
 | Copy / paste | ⌘C / ⌘V | Ctrl+Shift+C / Ctrl+Shift+V |
 | Select all | ⌘A | Ctrl+Shift+A |
 | Find | ⌘F | Ctrl+Shift+F |
+| Search sessions (search box in the sidebar) | ⌥⌘F | Alt+Shift+F |
 | Clear terminal | ⌘L | Ctrl+Shift+L |
 | Close pane / tab | ⌘W / ⇧⌘W | Ctrl+Shift+W / Ctrl+Shift+Q |
 | Sidebar on/off | ⌘B | Ctrl+Shift+B |
@@ -655,6 +656,8 @@ On Windows, Ctrl+letter stays free for the shell (Ctrl+C, Ctrl+D, Ctrl+R …); p
 Ended sessions can be reconnected with ⌘R or Ctrl+Shift+R (Enter deliberately does nothing, so that no accidental reconnect happens). If the connection in the active pane is still active, the same shortcut opens the connection additionally in a new tab directly to the right (local shells in the current directory); as a split pane use ⌥⌘D or Alt+Shift+D.
 
 ### Folders in the session list
+
+**⌥⌘F** or **Alt+Shift+F** (from 1.9.26, also via "Edit → Search Sessions…") puts the cursor in the search box above the session list. If the sidebar is hidden or shows "Files (SCP)" or "Server", MacT-1000 switches to the session list. Any existing search text is selected so that you can type over it right away.
 
 Use **↑** and **↓** in the search box to select a result. Press **Enter** to open it in a new tab, just like double-clicking. **Esc** clears the selection without clearing the search text. **Create new session…** is available below the results, even when there are no matches. Click it or press **Enter** with no result selected to open the editor. A hostname or IP address is suggested as the host; other search text is suggested as the name.
 
