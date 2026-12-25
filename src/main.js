@@ -361,6 +361,7 @@ function buildMenu() {
       { label: 'Alles auswählen', accelerator: 'Cmd+A', click: () => send('selectAll') },
       { type: 'separator' },
       { label: 'Suchen…', accelerator: 'Cmd+F', click: () => send('find') },
+      { label: 'Sessions suchen…', accelerator: 'Cmd+Alt+F', click: () => send('searchSessions') },
       { label: 'Terminal leeren', accelerator: 'Cmd+L', click: () => send('clear') },
       { type: 'separator' },
       { label: 'Multi-Paste…', accelerator: 'Cmd+Shift+V', click: () => send('multiPaste') },
@@ -429,7 +430,7 @@ const WIN_ACC = {
   'Cmd+Alt+Shift+D': 'Alt+Shift+T', 'Cmd+]': 'Ctrl+Shift+N', 'Cmd+[': 'Ctrl+Shift+P',
   'Cmd+Right': 'Alt+Shift+Right', 'Cmd+Left': 'Alt+Shift+Left', 'Cmd+Shift+Enter': 'Ctrl+Shift+X', 'Cmd+Alt+=': 'Ctrl+Shift+G',
   'Cmd+Shift+]': 'Ctrl+PageDown', 'Cmd+Shift+[': 'Ctrl+PageUp', 'Cmd+B': 'Ctrl+Shift+B', 'Cmd+Shift+B': 'Alt+Shift+B', 'Cmd+Shift+F': 'Ctrl+Shift+D',
-  'Cmd+Alt+T': 'Alt+Shift+S', 'Cmd+Plus': 'Ctrl+Plus', 'Cmd+-': 'Ctrl+-', 'Cmd+0': 'Ctrl+0'
+  'Cmd+Alt+T': 'Alt+Shift+S', 'Cmd+Alt+F': 'Alt+Shift+F', 'Cmd+Plus': 'Ctrl+Plus', 'Cmd+-': 'Ctrl+-', 'Cmd+0': 'Ctrl+0'
 };
 for (let i = 1; i <= 9; i++) WIN_ACC[`Cmd+${i}`] = `Alt+${i}`;
 function winMenu(tpl) {
